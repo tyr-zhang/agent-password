@@ -70,13 +70,13 @@ func ConfigFromEnv() Config {
 }
 
 type Daemon struct {
-	cfg         Config
-	store       *store.Store
-	sess        *session.Session
-	redactor    *executor.Redactor
-	exec        *executor.Executor
-	auditPath   string
-	pending     *pendingRegistry
+	cfg       Config
+	store     *store.Store
+	sess      *session.Session
+	redactor  *executor.Redactor
+	exec      *executor.Executor
+	auditPath string
+	pending   *pendingRegistry
 
 	mu          sync.RWMutex
 	auditBroken error
@@ -251,11 +251,11 @@ func (d *Daemon) handlePublic(req protocol.Request) protocol.Response {
 		result := map[string]any{
 			"unlocked": unlocked, "version": Version, "data_dir": d.dataDir,
 			"vault": d.store.Path(), "failures": failures, "session_id": d.sess.StableID(),
-			"idle_timeout_seconds": int(d.cfg.IdleTimeout.Seconds()),
-			"hard_timeout_seconds": int(d.cfg.HardTimeout.Seconds()),
+			"idle_timeout_seconds":    int(d.cfg.IdleTimeout.Seconds()),
+			"hard_timeout_seconds":    int(d.cfg.HardTimeout.Seconds()),
 			"confirm_timeout_seconds": int(d.cfg.ConfirmTTL.Seconds()),
-			"fill_ttl_seconds": int(d.cfg.FillTTL.Seconds()),
-			"pending": d.pending.count(), "service": platformServiceStatus(),
+			"fill_ttl_seconds":        int(d.cfg.FillTTL.Seconds()),
+			"pending":                 d.pending.count(), "service": platformServiceStatus(),
 		}
 		if !expires.IsZero() {
 			result["expires_at"] = expires.UTC().Format(time.RFC3339)
@@ -279,6 +279,14 @@ func (d *Daemon) handlePublic(req protocol.Request) protocol.Response {
 		}
 		return protocol.OK(result)
 	case "unlock":
+		hard := d.cfg.HardTimeout
+		if hard <= 0 {
+			hard = session.DefaultHardTimeout
+		}
+		dur, err := parseUnlockDuration(argString(req.Args, "duration"), hard)
+		if err != nil {
+			return protocol.Fail(protocol.CodeBadArgs, err.Error())
+		}
 		d.mu.RLock()
 		broken := d.auditBroken
 		d.mu.RUnlock()
@@ -316,7 +324,11 @@ func (d *Daemon) handlePublic(req protocol.Request) protocol.Response {
 			return protocol.FailRetry(protocol.CodeLocked, msg, int(retry.Seconds()))
 		}
 		dek, kek := d.store.DEKKEK()
-		d.sess.Unlock(dek, kek)
+		if dur > 0 {
+			d.sess.UnlockWithDuration(dek, kek, dur)
+		} else {
+			d.sess.Unlock(dek, kek)
+		}
 		crypto.Zero(dek)
 		crypto.Zero(kek)
 		d.redactor.Reset(secretsOf(body)...)

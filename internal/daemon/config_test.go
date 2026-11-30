@@ -5,6 +5,29 @@ import (
 	"time"
 )
 
+func TestParseUnlockDuration(t *testing.T) {
+	hard := time.Hour
+	tests := []struct {
+		raw     string
+		want    time.Duration
+		wantErr bool
+	}{
+		{"", 0, false},
+		{"30m", 30 * time.Minute, false},
+		{"1h", hard, false},
+		{"1h1s", 0, true},
+		{"0", 0, true},
+		{"-1s", 0, true},
+		{"garbage", 0, true},
+	}
+	for _, tc := range tests {
+		got, err := parseUnlockDuration(tc.raw, hard)
+		if (err != nil) != tc.wantErr || got != tc.want {
+			t.Errorf("parseUnlockDuration(%q) = %v, %v; want %v, error=%v", tc.raw, got, err, tc.want, tc.wantErr)
+		}
+	}
+}
+
 func TestConfigFromEnv(t *testing.T) {
 	t.Setenv("AGENT_PWD_IDLE_TIMEOUT", "12h")
 	t.Setenv("AGENT_PWD_HARD_TIMEOUT", "36h")

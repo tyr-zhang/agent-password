@@ -170,9 +170,29 @@ func TestRotatePasswordFlagSurface(t *testing.T) {
 	}
 }
 
+func TestUnlockDurationFlagSurface(t *testing.T) {
+	var cmd *Command
+	for _, c := range registry {
+		if c.Name == "unlock" {
+			cmd = c
+			break
+		}
+	}
+	if cmd == nil {
+		t.Fatal("unlock command not registered")
+	}
+	ctx := &Context{Flags: map[string]string{}, Bools: map[string]bool{}}
+	if err := parseFlags(cmd, []string{"--password", "pw", "--duration", "30m"}, ctx); err != nil {
+		t.Fatalf("unlock flags rejected: %v", err)
+	}
+	if ctx.String("password", "") != "pw" || ctx.String("duration", "") != "30m" {
+		t.Fatalf("bad unlock flags: %+v", ctx)
+	}
+}
+
 func TestHelpLocalization(t *testing.T) {
 	cases := map[string]string{
-		"en": "agent-pwd — credential proxy for AI agents",
+		"en":    "agent-pwd — credential proxy for AI agents",
 		"zh-CN": "agent-pwd — 面向 AI agent 的凭据代理",
 	}
 	for lang, phrase := range cases {

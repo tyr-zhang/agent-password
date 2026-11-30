@@ -12,12 +12,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Bilingual operation manuals and an `agent-pwd` AI skill under `skills/agent-pwd/`.
 - `samples/` with runnable demos for web login, SSH, SQL, API, env injection, fill, confirmation and ops, each scenario with its own bilingual README, plus a `make samples-check` syntax check.
 - Translation-coverage checks that fail when source strings or command-registration prose lack a zh-CN translation.
+- `unlock --duration <Go duration>` sets an absolute validity window for that unlock, suspending the idle timeout until the deadline; durations above the daemon hard timeout are rejected.
 
 ### Changed
 
 - Credential reference resolution checks labels before IDs, so a label that collides with another credential's ID resolves deterministically to the label.
 - `server` port is canonical in `secret.port`; `--port` remains a compatibility alias that overrides it.
-- Session idle timeout defaults to 8 hours (hard cap 24 hours), configurable with `AGENT_PWD_*_TIMEOUT` environment variables at daemon startup.
+- Session idle timeout defaults to 8 hours and the hard cap to one year (`8760h`), configurable with `AGENT_PWD_*_TIMEOUT` environment variables at daemon startup.
 - Documentation and generated contracts consistently use `--cred <label|id>`; the archived design snapshot carries an implementation note instead of being rewritten.
 
 ## [1.0.0]

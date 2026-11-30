@@ -124,6 +124,7 @@ agent-pwd lock
 ```
 
 - `unlock` accepts `--password` (interactive prompt is preferred) and returns the number of credentials loaded.
+- `unlock --duration <Go duration>` (e.g. `unlock --duration 30m`) makes that unlock valid for the given time. It is an absolute deadline from unlock time and suspends the 8h idle timeout for that unlock. Expiry is detected on the next command, which locks the session (keys zeroized, pending confirmations cancelled). It cannot exceed the daemon's hard timeout: a larger value fails with `BAD_ARGS` (exit 1) and does not count as a failed password attempt. Without `--duration`, the default idle/hard timeouts apply.
 - `status` reports `unlocked`, `version`, `data_dir`, `vault`, `failures`, `session_id`, effective timeouts in `*_seconds`, `pending`, `service`, `audit_ok`, and `expires_at`. It never prints secrets.
 - `lock` zeroizes session keys, resets the redactor, and cancels fill handles and pending confirmations. Unlock again with `agent-pwd unlock`.
 
@@ -132,7 +133,7 @@ Session defaults, all configurable at **daemon startup** with Go duration string
 | Setting | Default | Environment variable |
 |---|---|---|
 | Idle timeout | 8h | `AGENT_PWD_IDLE_TIMEOUT` |
-| Hard cap since unlock | 24h | `AGENT_PWD_HARD_TIMEOUT` |
+| Hard cap since unlock | 8760h (one year) | `AGENT_PWD_HARD_TIMEOUT` |
 | Pending confirmation TTL | 5m | `AGENT_PWD_CONFIRM_TTL` |
 | Fill handle TTL | 60s | `AGENT_PWD_FILL_TTL` |
 
@@ -143,7 +144,7 @@ AGENT_PWD_CONFIRM_TTL=10m AGENT_PWD_FILL_TTL=30s \
 agent-pwd status                     # shows the effective values in seconds
 ```
 
-If `AGENT_PWD_HARD_TIMEOUT` is shorter than `AGENT_PWD_IDLE_TIMEOUT`, the daemon raises it to the idle value. Invalid or non-positive durations are ignored. Changing these variables requires restarting the daemon; `AGENT_PWD_LANG` is separate and can be set per CLI invocation.
+If `AGENT_PWD_HARD_TIMEOUT` is shorter than `AGENT_PWD_IDLE_TIMEOUT`, the daemon raises it to the idle value. Go durations have no `y` unit, so one year is written `8760h`. Invalid or non-positive durations are ignored. Changing these variables requires restarting the daemon; `AGENT_PWD_LANG` is separate and can be set per CLI invocation.
 
 Wrong-password backoff:
 
@@ -500,7 +501,7 @@ Language precedence is `--lang` > `AGENT_PWD_LANG` > `en`. `--lang zh-CN` and `-
 | Symptom | Likely cause | What to do |
 |---|---|---|
 | Exit `20`, error `NO_DAEMON`, message "daemon is not running" | No daemon listening on the Unix socket / named pipe | Run `agent-pwd service install` or `agent-pwd daemon`; check `agent-pwd service status`. The CLI never starts it for you. |
-| Exit `20`, "vault is locked; run agent-pwd unlock" | Session idle (8h) or hard (24h) timeout elapsed, `lock` was called, or a daemon restart cleared memory | Run `agent-pwd unlock`; review `AGENT_PWD_IDLE_TIMEOUT` / `AGENT_PWD_HARD_TIMEOUT` at startup. |
+| Exit `20`, "vault is locked; run agent-pwd unlock" | Session idle (8h), hard (one year), or `--duration` timeout elapsed, `lock` was called, or a daemon restart cleared memory | Run `agent-pwd unlock`; review `AGENT_PWD_IDLE_TIMEOUT` / `AGENT_PWD_HARD_TIMEOUT` at startup. |
 | "too many failed attempts; retry in Ns" | Wrong master password triggered exponential backoff | Wait the indicated seconds; `status` shows `failures`. Five failures stop the daemon — restart it deliberately. |
 | "wrong master password" during `rotate-password` | Supplied current password is wrong | Use the current password; the failure also counts toward backoff. |
 | Exit `30` / `DENIED`, "policy denied this action (rule ...)" | A `deny` rule matched, or the action was blocked by policy | Report the denial; inspect `agent-pwd policy list`. Do not try to bypass it. |

@@ -107,7 +107,7 @@ Precedence: `--lang` > `AGENT_PWD_LANG` > `en`. Machine-readable values (JSON ke
 
 `AGENT_PWD_HOME` overrides the directory. Vault, backups and audit log live there; files are `0600` and directories `0700` (Windows uses a per-user ACL).
 
-Session defaults: 8 hours idle, 24 hours hard cap, 5-minute confirmation timeout, 60-second fill handle. Override at daemon startup with `AGENT_PWD_IDLE_TIMEOUT`, `AGENT_PWD_HARD_TIMEOUT`, `AGENT_PWD_CONFIRM_TTL`, `AGENT_PWD_FILL_TTL` (Go durations such as `12h`). `agent-pwd status` shows the effective values.
+Session defaults: 8 hours idle, one year (8760h) hard cap, 5-minute confirmation timeout, 60-second fill handle. Override at daemon startup with `AGENT_PWD_IDLE_TIMEOUT`, `AGENT_PWD_HARD_TIMEOUT`, `AGENT_PWD_CONFIRM_TTL`, `AGENT_PWD_FILL_TTL` (Go durations such as `12h`). `agent-pwd status` shows the effective values.
 
 ## Security model
 

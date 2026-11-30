@@ -60,7 +60,7 @@ All action commands emit JSON by default. Secrets never appear in output.
 - `agent-pwd service uninstall` — remove the per-user autostart entry
 - `agent-pwd status` — show daemon, session and KDF status (no secrets)
 - `agent-pwd unlock` — unlock the session in the running daemon
-  flags: --password
+  flags: --password --duration
 - `agent-pwd version` — print the agent-pwd build version
 ## AI integration contract
 

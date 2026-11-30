@@ -2,10 +2,10 @@ package cli
 
 import (
 	"bufio"
-	"io"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -31,13 +31,14 @@ func init() {
 	register(&Command{
 		Name: "unlock", Group: "Management (human)", Syntax: "agent-pwd unlock",
 		Summary: "unlock the session in the running daemon",
-		Flags:   []Flag{{Name: "password", Summary: "master password (prefer interactive prompt)"}},
+		Flags: []Flag{{Name: "password", Summary: "master password (prefer interactive prompt)"},
+			{Name: "duration", Summary: "validity for this unlock (Go duration, e.g. 30m); capped by hard timeout"}},
 		Run: func(c *Context) int {
 			p, err := readMaster(c, "password")
 			if err != nil {
 				return c.Fail(1, err.Error())
 			}
-			result, e := Call("unlock", map[string]any{"password": p})
+			result, e := Call("unlock", map[string]any{"password": p, "duration": c.String("duration", "")})
 			return emit(c, result, e)
 		},
 	})
@@ -170,7 +171,7 @@ func init() {
 		}})
 	register(&Command{Name: "daemon", Group: "Internal", Syntax: "agent-pwd daemon [--foreground]",
 		Hidden: true, Summary: "run the resident daemon (never started implicitly)",
-		Flags:  []Flag{{Name: "foreground", Bool: true, Summary: "stay attached to the terminal"}},
+		Flags: []Flag{{Name: "foreground", Bool: true, Summary: "stay attached to the terminal"}},
 		Run: func(c *Context) int {
 			d, err := daemon.New(daemon.ConfigFromEnv())
 			if err != nil {

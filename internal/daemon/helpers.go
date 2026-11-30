@@ -16,8 +16,8 @@ import (
 	"github.com/tyr-zhang/agent-password/internal/audit"
 	"github.com/tyr-zhang/agent-password/internal/crypto"
 	"github.com/tyr-zhang/agent-password/internal/i18n"
-	"github.com/tyr-zhang/agent-password/internal/policy"
 	"github.com/tyr-zhang/agent-password/internal/platform"
+	"github.com/tyr-zhang/agent-password/internal/policy"
 	"github.com/tyr-zhang/agent-password/internal/protocol"
 	"github.com/tyr-zhang/agent-password/internal/store"
 )
@@ -55,6 +55,22 @@ func argInt(args map[string]any, key string, def int) int {
 		return def
 	}
 	return n
+}
+
+// parseUnlockDuration validates the per-unlock validity window. An empty
+// value keeps the session's default idle/hard timeout behavior.
+func parseUnlockDuration(raw string, hard time.Duration) (time.Duration, error) {
+	if raw == "" {
+		return 0, nil
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("invalid --duration %q: use a positive Go duration such as 30m", raw)
+	}
+	if d > hard {
+		return 0, fmt.Errorf("--duration %s exceeds hard timeout %s", d, hard)
+	}
+	return d, nil
 }
 
 func argStrings(args map[string]any, key string) []string {
@@ -391,13 +407,13 @@ func (d *Daemon) doctor(req protocol.Request) protocol.Response {
 	return protocol.OK(map[string]any{
 		"data_dir": d.dataDir, "dir_permissions": perms,
 		"vault_exists": store.Exists(d.store.Path()),
-		"audit_ok": report.OK && broken == nil, "audit_records": report.Records,
+		"audit_ok":     report.OK && broken == nil, "audit_records": report.Records,
 		"audit_problem": strings.Join(nonEmpty(report.Problem, errText(broken)), "; "),
-		"backups": len(backups), "newest_backup": newest,
+		"backups":       len(backups), "newest_backup": newest,
 		"daemon": "running", "service": platformServiceStatus(),
-		"platform": platform.Current().Name(),
+		"platform":      platform.Current().Name(),
 		"security_note": i18n.T(i18n.ParseLang(req.Lang), platform.Current().SecurityNote()),
-		"unlocked": d.sess.IsUnlocked(),
+		"unlocked":      d.sess.IsUnlocked(),
 	})
 }
 
@@ -417,4 +433,3 @@ func nonEmpty(values ...string) []string {
 	}
 	return out
 }
-

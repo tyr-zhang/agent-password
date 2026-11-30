@@ -60,7 +60,7 @@
 - `agent-pwd service uninstall` — 删除当前用户的自启动项
 - `agent-pwd status` — 显示 daemon、session 和 KDF 状态（不含密钥）
 - `agent-pwd unlock` — 解锁正在运行的 daemon 中的 session
-  flags: --password
+  flags: --password --duration
 - `agent-pwd version` — 打印 agent-pwd 的构建版本
 ## AI 集成契约
 

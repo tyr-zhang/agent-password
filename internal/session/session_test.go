@@ -62,7 +62,66 @@ func TestIdleExpiry(t *testing.T) {
 }
 
 func TestDefaultTimeouts(t *testing.T) {
-	if DefaultIdleTimeout != 8*time.Hour || DefaultHardTimeout != 24*time.Hour {
+	if DefaultIdleTimeout != 8*time.Hour || DefaultHardTimeout != 365*24*time.Hour {
 		t.Fatalf("unexpected default session timeouts: idle=%v hard=%v", DefaultIdleTimeout, DefaultHardTimeout)
+	}
+}
+
+func TestUnlockWithDurationDeadline(t *testing.T) {
+	s := New(Config{IdleTimeout: 20 * time.Millisecond, HardTimeout: time.Hour})
+	locked := make(chan struct{}, 1)
+	s.OnLock(func() { locked <- struct{}{} })
+	s.UnlockWithDuration(bytes.Repeat([]byte{1}, 32), bytes.Repeat([]byte{2}, 32), 300*time.Millisecond)
+
+	// Past the idle timeout, but the per-unlock deadline suspends idle expiry.
+	time.Sleep(80 * time.Millisecond)
+	unlocked, expires, _ := s.Status()
+	if !unlocked {
+		t.Fatal("per-unlock deadline did not suspend idle expiry")
+	}
+	if remaining := time.Until(expires); remaining < 100*time.Millisecond || remaining > 250*time.Millisecond {
+		t.Fatalf("expires_at %v (%v away), want ~300ms from unlock", expires, remaining)
+	}
+
+	time.Sleep(260 * time.Millisecond)
+	if s.IsUnlocked() {
+		t.Fatal("session did not expire at the per-unlock deadline")
+	}
+	select {
+	case <-locked:
+	case <-time.After(time.Second):
+		t.Fatal("OnLock was not called on deadline expiry")
+	}
+	if !s.unlockUntil.IsZero() {
+		t.Fatal("expiry left a stale unlock deadline")
+	}
+}
+
+func TestUnlockWithDurationHardTimeoutWins(t *testing.T) {
+	s := New(Config{IdleTimeout: time.Hour, HardTimeout: 40 * time.Millisecond})
+	s.UnlockWithDuration(bytes.Repeat([]byte{1}, 32), bytes.Repeat([]byte{2}, 32), time.Hour)
+	_, expires, _ := s.Status()
+	if remaining := time.Until(expires); remaining > s.cfg.HardTimeout {
+		t.Fatalf("expires_at %v exceeds hard timeout", expires)
+	}
+	time.Sleep(80 * time.Millisecond)
+	if s.IsUnlocked() {
+		t.Fatal("hard timeout did not cap the per-unlock deadline")
+	}
+}
+
+func TestUnlockResetsDeadline(t *testing.T) {
+	s := New(Config{IdleTimeout: 20 * time.Millisecond, HardTimeout: time.Hour})
+	dek, kek := bytes.Repeat([]byte{1}, 32), bytes.Repeat([]byte{2}, 32)
+	s.UnlockWithDuration(dek, kek, time.Hour)
+	s.Unlock(dek, kek)
+	time.Sleep(60 * time.Millisecond)
+	if s.IsUnlocked() {
+		t.Fatal("plain Unlock did not restore idle expiry")
+	}
+	s.UnlockWithDuration(dek, kek, time.Hour)
+	s.Lock()
+	if !s.unlockUntil.IsZero() {
+		t.Fatal("Lock did not clear the unlock deadline")
 	}
 }

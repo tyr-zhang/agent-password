@@ -124,6 +124,7 @@ agent-pwd lock
 ```
 
 - `unlock` 接受 `--password`（推荐使用交互式提示），返回已加载的凭据数量。
+- `unlock --duration <Go duration>`（如 `unlock --duration 30m`）让本次解锁仅在指定时长内有效：这是从解锁时刻起算的绝对截止时间，期间不再按 8h 空闲超时锁定。到期后在下一条命令时惰性检测并锁定会话（清零密钥、取消待确认操作）。时长不得超过 daemon 的硬上限，超出会以 `BAD_ARGS`（退出码 1）失败，且不计入密码失败次数。不带 `--duration` 时仍使用默认空闲/硬超时。
 - `status` 报告 `unlocked`、`version`、`data_dir`、`vault`、`failures`、`session_id`、以 `*_seconds` 表示的实际生效超时、`pending`、`service`、`audit_ok` 与 `expires_at`，绝不打印密钥。
 - `lock` 清零会话密钥、重置脱敏器，并使 fill handle 与待确认操作失效。之后用 `agent-pwd unlock` 重新解锁。
 
@@ -132,7 +133,7 @@ agent-pwd lock
 | 设置 | 默认值 | 环境变量 |
 |---|---|---|
 | 空闲超时 | 8h | `AGENT_PWD_IDLE_TIMEOUT` |
-| 自解锁起的硬上限 | 24h | `AGENT_PWD_HARD_TIMEOUT` |
+| 自解锁起的硬上限 | 8760h（一年） | `AGENT_PWD_HARD_TIMEOUT` |
 | 待确认操作 TTL | 5m | `AGENT_PWD_CONFIRM_TTL` |
 | fill handle TTL | 60s | `AGENT_PWD_FILL_TTL` |
 
@@ -143,7 +144,7 @@ AGENT_PWD_CONFIRM_TTL=10m AGENT_PWD_FILL_TTL=30s \
 agent-pwd status                     # 以秒显示实际生效值
 ```
 
-若 `AGENT_PWD_HARD_TIMEOUT` 小于 `AGENT_PWD_IDLE_TIMEOUT`，daemon 会将其提升到空闲超时值。无效或非正的 duration 会被忽略。修改这些变量需要重启 daemon；`AGENT_PWD_LANG` 与之独立，可在每次 CLI 调用时设置。
+若 `AGENT_PWD_HARD_TIMEOUT` 小于 `AGENT_PWD_IDLE_TIMEOUT`，daemon 会将其提升到空闲超时值。Go duration 没有 `y` 单位，一年应写成 `8760h`。无效或非正的 duration 会被忽略。修改这些变量需要重启 daemon；`AGENT_PWD_LANG` 与之独立，可在每次 CLI 调用时设置。
 
 密码错误退避：
 
@@ -500,7 +501,7 @@ agent-pwd docs --format json
 | 现象 | 可能原因 | 处理方式 |
 |---|---|---|
 | 退出码 `20`，错误 `NO_DAEMON`，提示 "daemon is not running" | 没有 daemon 监听 Unix socket / 命名管道 | 执行 `agent-pwd service install` 或 `agent-pwd daemon`；用 `agent-pwd service status` 检查。CLI 不会代你启动。 |
-| 退出码 `20`，"vault is locked; run agent-pwd unlock" | 会话空闲（8h）或硬上限（24h）超时、调用过 `lock`，或 daemon 重启清空内存 | 执行 `agent-pwd unlock`；启动时检查 `AGENT_PWD_IDLE_TIMEOUT` / `AGENT_PWD_HARD_TIMEOUT`。 |
+| 退出码 `20`，"vault is locked; run agent-pwd unlock" | 会话空闲（8h）、硬上限（一年）或 `--duration` 时长到期、调用过 `lock`，或 daemon 重启清空内存 | 执行 `agent-pwd unlock`；启动时检查 `AGENT_PWD_IDLE_TIMEOUT` / `AGENT_PWD_HARD_TIMEOUT`。 |
 | "too many failed attempts; retry in Ns" | 主密码错误触发指数退避 | 等待提示的秒数；`status` 显示 `failures`。失败 5 次后 daemon 停止，请有意重启。 |
 | `rotate-password` 报 "wrong master password" | 提供的当前密码错误 | 输入真正的当前密码；该失败同样计入退避。 |
 | 退出码 `30` / `DENIED`，"policy denied this action (rule ...)" | 命中 `deny` 规则，或动作被策略阻止 | 如实报告拒绝；用 `agent-pwd policy list` 检查。不要尝试绕过。 |

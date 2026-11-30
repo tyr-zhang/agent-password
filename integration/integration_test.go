@@ -281,6 +281,78 @@ func TestConfirmationTimeout(t *testing.T) {
 	}
 }
 
+func TestDurationUnlock(t *testing.T) {
+	home := t.TempDir()
+	if err := os.Chmod(home, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AGENT_PWD_HOME", home)
+	mustRun(t, "init", "--password", master)
+	cfg := daemon.DefaultConfig()
+	cfg.IdleTimeout = 30 * time.Millisecond
+	cfg.HardTimeout = time.Hour
+	d, err := daemon.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- d.Run(ctx) }()
+	waitForDaemon(t)
+	defer func() {
+		cancel()
+		<-done
+	}()
+
+	// Bad durations are rejected before the password check, without consuming attempts.
+	for _, bad := range []struct{ value, message string }{
+		{"bogus", "invalid --duration"},
+		{"0", "invalid --duration"},
+		{"2h", "exceeds hard timeout"},
+	} {
+		code, out := run("unlock", "--password", master, "--duration", bad.value)
+		if code != 1 || !strings.Contains(out, bad.message) {
+			t.Fatalf("unlock --duration %s: %d %s", bad.value, code, out)
+		}
+	}
+	if failures := mustRun(t, "status")["failures"]; failures != float64(0) {
+		t.Fatalf("bad durations consumed unlock attempts: %v", failures)
+	}
+
+	mustRun(t, "unlock", "--password", master, "--duration", "500ms")
+	status := mustRun(t, "status")
+	if status["unlocked"] != true {
+		t.Fatalf("duration unlock did not unlock: %v", status)
+	}
+	if _, ok := status["expires_at"].(string); !ok {
+		t.Fatalf("status has no expires_at: %v", status)
+	}
+	// Well past the configured idle timeout, the per-unlock deadline still holds.
+	time.Sleep(120 * time.Millisecond)
+	if status = mustRun(t, "status"); status["unlocked"] != true {
+		t.Fatalf("idle timeout ended the duration unlock early: %v", status)
+	}
+
+	time.Sleep(600 * time.Millisecond)
+	for i := 0; i < 10; i++ {
+		status = mustRun(t, "status")
+		if status["unlocked"] == false {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if status["unlocked"] != false {
+		t.Fatalf("session did not lock at the duration deadline: %v", status)
+	}
+	if code, _ := run("cred", "list"); code != 20 {
+		t.Fatalf("locked session allowed cred list: %d", code)
+	}
+	mustRun(t, "unlock", "--password", master, "--duration", "2s")
+	if status = mustRun(t, "status"); status["unlocked"] != true {
+		t.Fatalf("re-unlock failed: %v", status)
+	}
+}
+
 func TestPasswordRotationPreservesVault(t *testing.T) {
 	home := t.TempDir()
 	if err := os.Chmod(home, 0700); err != nil {

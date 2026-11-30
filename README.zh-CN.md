@@ -107,7 +107,7 @@ AGENT_PWD_LANG=zh-CN agent-pwd help
 
 `AGENT_PWD_HOME` 可覆盖目录。Vault、备份和审计日志都在此目录中；文件权限 0600、目录 0700（Windows 使用当前用户 ACL）。
 
-会话默认：空闲 8 小时、单次解锁硬上限 24 小时、确认 5 分钟、fill 句柄 60 秒。daemon 启动时可用 `AGENT_PWD_IDLE_TIMEOUT`、`AGENT_PWD_HARD_TIMEOUT`、`AGENT_PWD_CONFIRM_TTL`、`AGENT_PWD_FILL_TTL` 覆盖（Go duration 格式，如 `12h`）。`agent-pwd status` 显示实际生效值。
+会话默认：空闲 8 小时、单次解锁硬上限一年（8760h）、确认 5 分钟、fill 句柄 60 秒。daemon 启动时可用 `AGENT_PWD_IDLE_TIMEOUT`、`AGENT_PWD_HARD_TIMEOUT`、`AGENT_PWD_CONFIRM_TTL`、`AGENT_PWD_FILL_TTL` 覆盖（Go duration 格式，如 `12h`）。`agent-pwd status` 显示实际生效值。
 
 ## 安全模型
 

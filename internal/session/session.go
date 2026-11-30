@@ -13,12 +13,12 @@ import (
 )
 
 const (
-	DefaultIdleTimeout  = 8 * time.Hour
-	DefaultHardTimeout  = 24 * time.Hour
-	DefaultConfirmTTL   = 5 * time.Minute
-	DefaultFillTTL      = 60 * time.Second
-	MaxFailedAttempts   = 5
-	MaxBackoff          = 60 * time.Second
+	DefaultIdleTimeout = 8 * time.Hour
+	DefaultHardTimeout = 365 * 24 * time.Hour // one year
+	DefaultConfirmTTL  = 5 * time.Minute
+	DefaultFillTTL     = 60 * time.Second
+	MaxFailedAttempts  = 5
+	MaxBackoff         = 60 * time.Second
 )
 
 var ErrLocked = errors.New("session: vault is locked")
@@ -40,15 +40,16 @@ func DefaultConfig() Config {
 }
 
 type Session struct {
-	mu         sync.Mutex
-	cfg        Config
-	unlockedAt time.Time
-	lastUse    time.Time
-	dek        []byte
-	kek        []byte
-	failures   int
-	lockUntil  time.Time
-	onLock     func()
+	mu          sync.Mutex
+	cfg         Config
+	unlockedAt  time.Time
+	lastUse     time.Time
+	unlockUntil time.Time
+	dek         []byte
+	kek         []byte
+	failures    int
+	lockUntil   time.Time
+	onLock      func()
 }
 
 func New(cfg Config) *Session {
@@ -66,6 +67,13 @@ func New(cfg Config) *Session {
 func (s *Session) OnLock(fn func()) { s.onLock = fn }
 
 func (s *Session) Unlock(dek, kek []byte) {
+	s.UnlockWithDuration(dek, kek, 0)
+}
+
+// UnlockWithDuration loads keys with an absolute deadline from now. A
+// positive duration suspends the idle timeout for this unlock generation;
+// the hard timeout always still applies.
+func (s *Session) UnlockWithDuration(dek, kek []byte, duration time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	crypto.Zero(s.dek)
@@ -74,8 +82,13 @@ func (s *Session) Unlock(dek, kek []byte) {
 	s.kek = append([]byte(nil), kek...)
 	s.failures = 0
 	s.lockUntil = time.Time{}
-	s.unlockedAt = time.Now()
-	s.lastUse = s.unlockedAt
+	now := time.Now()
+	s.unlockedAt = now
+	s.lastUse = now
+	s.unlockUntil = time.Time{}
+	if duration > 0 {
+		s.unlockUntil = now.Add(duration)
+	}
 }
 
 func (s *Session) Lock() {
@@ -91,6 +104,7 @@ func (s *Session) clear() {
 	s.kek = nil
 	s.unlockedAt = time.Time{}
 	s.lastUse = time.Time{}
+	s.unlockUntil = time.Time{}
 	fn := s.onLock
 	if fn != nil {
 		go fn()
@@ -111,7 +125,17 @@ func (s *Session) statusLocked() error {
 		s.clear()
 		return ErrLocked
 	}
-	if time.Since(s.unlockedAt) > s.cfg.HardTimeout || time.Since(s.lastUse) > s.cfg.IdleTimeout {
+	now := time.Now()
+	if now.After(s.unlockedAt.Add(s.cfg.HardTimeout)) {
+		s.clear()
+		return ErrLocked
+	}
+	if !s.unlockUntil.IsZero() {
+		if now.After(s.unlockUntil) {
+			s.clear()
+			return ErrLocked
+		}
+	} else if now.After(s.lastUse.Add(s.cfg.IdleTimeout)) {
 		s.clear()
 		return ErrLocked
 	}
@@ -192,12 +216,15 @@ func (s *Session) Status() (unlocked bool, expiresAt time.Time, failures int) {
 	if err := s.statusLocked(); err != nil {
 		return false, time.Time{}, s.failures
 	}
-	idle := s.lastUse.Add(s.cfg.IdleTimeout)
-	hard := s.unlockedAt.Add(s.cfg.HardTimeout)
-	if hard.Before(idle) {
-		idle = hard
+	expiresAt = s.unlockedAt.Add(s.cfg.HardTimeout)
+	if !s.unlockUntil.IsZero() {
+		if s.unlockUntil.Before(expiresAt) {
+			expiresAt = s.unlockUntil
+		}
+	} else if idle := s.lastUse.Add(s.cfg.IdleTimeout); idle.Before(expiresAt) {
+		expiresAt = idle
 	}
-	return true, idle, s.failures
+	return true, expiresAt, s.failures
 }
 
 // StableID derives a short, non-secret identifier for this unlocked session,
