@@ -10,7 +10,7 @@ LDFLAGS := -s -w \
   -X github.com/tyr-zhang/agent-password/internal/build.Commit=$(COMMIT) \
   -X github.com/tyr-zhang/agent-password/internal/build.Date=$(DATE)
 
-.PHONY: all build test race vet cross docs docs-check i18n-check samples-check helper clean
+.PHONY: all build test race vet cross docs docs-check i18n-check samples-check clean
 
 all: build test
 
@@ -52,10 +52,6 @@ i18n-check:
 samples-check:
 	@python3 -c "import ast,pathlib; [ast.parse(p.read_text()) for p in pathlib.Path('samples').rglob('*.py')]"
 	@echo "sample scripts are syntactically valid"
-
-helper:
-	swiftc -O -target arm64-apple-macos11 helpers/touchid/main.swift -o internal/platform/assets/touchid-helper-arm64
-	swiftc -O -target x86_64-apple-macos11 helpers/touchid/main.swift -o internal/platform/assets/touchid-helper-amd64
 
 clean:
 	rm -rf bin

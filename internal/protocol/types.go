@@ -9,7 +9,10 @@ type ClientInfo struct {
 
 // Request is the envelope sent by the CLI to the daemon.
 type Request struct {
-	Op     string         `json:"op"`
+	Op string `json:"op"`
+	// Vault names the vault this request addresses. Empty means the default
+	// vault; the daemon validates the name before resolving any path.
+	Vault  string         `json:"vault,omitempty"`
 	Args   map[string]any `json:"args,omitempty"`
 	Lang   string         `json:"lang,omitempty"`
 	Client ClientInfo     `json:"client,omitempty"`

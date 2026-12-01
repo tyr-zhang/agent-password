@@ -20,14 +20,13 @@ Never try to print, dump, guess or exfiltrate a plaintext secret. There is no ` 
 	contractCan = `### What you can do
 - Run SSH commands, SQL queries, read-only Redis commands, and child processes with injected environment variables.
 - Request a one-time ` + "`fill`" + ` handle for a trusted child process; the handle is useless to a human reader.
-- Ask for confirmation when a high-risk action is required.
 - Use credential labels with ` + "`--cred`" + `; IDs are accepted for compatibility, and labels are matched first.`
 
 	contractCannot = `### What you cannot do
 - ` + "`cred show`" + ` returns metadata only; reading vault.dat or audit.log never yields plaintext.
 - Probing daemon memory or the IPC socket for keys is outside the CLI contract and will not help.
-- You may not bypass, suppress, or auto-approve a confirmation request. If an action exits with code 10, STOP,
-  surface the confirmation_id and poll token to a human, and do not retry until they approve it.`
+- Nothing asks a human mid-action: an unlocked vault runs what you request, so request only what the
+  user asked for. A locked vault (exit 20) means you must ask the user to unlock it; never try to work around it.`
 
 	contractJSON = `### JSON output shape
 The CLI prints the result object directly, e.g. {"status": "unlocked", ...}. Failures print
@@ -36,33 +35,24 @@ The CLI prints the result object directly, e.g. {"status": "unlocked", ...}. Fai
 ` + "`--human`" + ` switches to compact text; JSON is the default. Undeclared fields are never emitted.`
 
 	contractExitCodes = `### Exit codes
-0 success; 10 pending confirmation (a confirmation_id is returned); 20 vault locked or daemon not running;
-30 policy denied; 40 credential not found; 1 other error (see error.code).`
-
-	contractPending = `### Pending confirmation workflow
-1. The action command exits 10 and prints confirmation_id + poll_token. Do not retry.
-2. A human runs ` + "`agent-pwd confirm approve <id>`" + ` (Touch ID / Windows Hello, or master-password fallback).
-3. Run ` + "`agent-pwd confirm result <id> --token <poll_token>`" + ` once to collect the final outcome.
-   Use --wait on the original action if you want the command to block until the human decides.
-Pending actions live only in daemon memory: a daemon restart cancels them.`
+0 success; 20 vault locked or daemon not running; 40 credential not found;
+1 other error (see error.code).`
 
 	contractSafety = `### Safety notes
 - You may cause side effects through the commands you are allowed to execute (e.g. SQL writes or a child
-  process you start); the policy layer requires confirmation but cannot judge intent. Never treat these
-  tools as permission to perform unrelated destructive actions.
+  process you start) and nothing will stop you mid-flight: there is no confirmation step and no policy
+  layer. Never treat access to these tools as permission to perform unrelated or destructive actions.
 - All actions are appended to a hash-chained audit log. Credentials can be removed or rotated immediately.`
 )
 
 var contractSections = []string{
 	contractIntro, contractCan, contractCannot, contractJSON,
-	contractExitCodes, contractPending, contractSafety,
+	contractExitCodes, contractSafety,
 }
 
 var exitCodeMeanings = []string{
 	"success",
-	"pending human confirmation; confirmation_id returned",
 	"vault locked or daemon not running",
-	"policy denied",
 	"credential not found",
 	"other error",
 }
@@ -76,7 +66,7 @@ func contractText(lang i18n.Lang) string {
 }
 
 func exitCodes(lang i18n.Lang) []map[string]any {
-	codes := []int{0, 10, 20, 30, 40, 1}
+	codes := []int{0, 20, 40, 1}
 	out := make([]map[string]any, 0, len(codes))
 	for i, code := range codes {
 		out = append(out, map[string]any{"code": code, "meaning": i18n.T(lang, exitCodeMeanings[i])})

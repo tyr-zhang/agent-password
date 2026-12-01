@@ -11,10 +11,9 @@
 | 组件 | 说明 | 位置 |
 |---|---|---|
 | CLI 客户端 | 每一次 `agent-pwd ...` 调用；解析标志、与 daemon 通信、输出脱敏 JSON | 二进制 `bin/agent-pwd`（或其安装副本） |
-| daemon | 常驻进程：持有会话密钥、执行策略判定、运行动作、写审计记录 | 通过 `agent-pwd daemon` 显式启动，或安装为当前用户服务 |
+| daemon | 常驻进程：持有会话密钥、运行动作、写审计记录 | 通过 `agent-pwd daemon` 显式启动，或安装为当前用户服务 |
 | Vault | `vault.dat`，单个 AES-256-GCM 加密体，头部含 Argon2id 包裹的 DEK | 平台数据目录，权限 `0600` |
 | Session | 内存中的 DEK/KEK 及空闲/硬超时；仅在 `agent-pwd unlock` 后解锁 | 仅存在于 daemon 内存，永不落盘 |
-| Policy | 存放在加密 vault 中的有序 `allow` / `confirm` / `deny` 规则 | 每次动作由 daemon 判定 |
 | Audit | 追加写入、带 SHA-256 哈希链的 `audit.log` | 同一数据目录，权限 `0600` |
 | Label | 凭据的**主键**，在 vault 内唯一；`--cred` 接受 label 或旧版 ID | 保存在 vault 元数据中 |
 
@@ -34,10 +33,10 @@ agent-pwd audit verify               # 校验哈希链
 核心概念：
 
 - **只有 CLI。** Agent 不能直接打开 socket，只能执行命令。动作命令默认输出 JSON（用 `--human` 切换为紧凑文本）；daemon IPC 信封不会暴露给调用方。
-- **Label 是主键。** `cred add <kind> <label>` 遇到已存在的 label 会原地覆盖该凭据：ID 与 `created_at` 保留，`updated_at` 及所有 secret/策略相关字段被替换，旧 vault 中重复的 label 会被清理。`--cred`、`cred show` 与 `cred rm` 都接受 label 或 ID。
+- **Label 是主键。** `cred add <kind> <label>` 遇到已存在的 label 会原地覆盖该凭据：ID 与 `created_at` 保留，`updated_at` 及所有 secret 字段被替换，旧 vault 中重复的 label 会被清理。`--cred`、`cred show` 与 `cred rm` 都接受 label 或 ID。
 - **动作而非值。** 不存在 `cred show --secret`，没有 HTTP API，也没有任何命令返回已存储的值。daemon 会把密钥注入 SSH 连接、SQL 客户端、Redis 连接、子进程和一次性 fill handle。
-- **策略先行。** 每条动作由第一条匹配的策略规则判定；未知组合一律落到 `confirm`。标记为 `risk: high` 的凭据会把 `allow` 降级为 `confirm`；显式 `deny` 永远优先。
-- **全程审计。** `started`、`approved`、`denied`、`timeout`、`completed` 以及策略拒绝结果都会追加到哈希链日志，`audit verify` 可检测篡改、缺口和顺序变化。
+- **解锁即放行。** 没有策略引擎，也没有确认环节：vault 一旦解锁，凭据类型支持的动作都会直接执行。仍然会拒绝的只有执行器自身——Redis 只接受只读命令白名单，`cred show` 永远不返回密钥。不用的时候请锁上。
+- **全程审计。** `started` 与 `completed` 结果都会追加到哈希链日志，`audit verify` 可检测篡改、缺口和顺序变化。
 
 数据目录：
 
@@ -47,7 +46,34 @@ agent-pwd audit verify               # 校验哈希链
 | Windows | `%APPDATA%\agent-pwd\` |
 | Linux | `$XDG_DATA_HOME/agent-pwd/`（默认 `~/.local/share/agent-pwd/`） |
 
-`AGENT_PWD_HOME` 可覆盖该目录。文件权限为 `0600`、目录为 `0700`（Windows 使用当前用户 ACL）。目录中会有 `vault.dat`、`audit.log`、`known_hosts`（SSH 主机密钥校验需要时创建）、`vault.dat.bak.1` 至 `vault.dat.bak.5`，以及安装服务后的 `daemon.log`。
+`AGENT_PWD_HOME` 可覆盖该目录。文件权限为 `0600`、目录为 `0700`（Windows 使用当前用户 ACL）。每个 vault 占一个子目录：
+
+```
+<data-dir>/
+  vaults/
+    default/{vault.dat, vault.dat.bak.1 … .bak.5, audit.log, known_hosts}
+    work/{vault.dat, …}
+  daemon.log            # 安装服务后出现
+```
+
+旧版单 vault 的数据目录会在新 daemon 第一次启动时自动迁移到 `vaults/default/`，该次运行的 `status` 和 `doctor` 会返回 `migrated_layout: true`。迁移之后，旧版本二进制将找不到 vault。
+
+## 1.1 多 vault
+
+一个 daemon 可服务任意多个 vault，每个 vault 有各自的主密码、会话、审计链和 `known_hosts`。每条命令都只作用于一个 vault：
+
+```bash
+agent-pwd --vault work init          # 也可用 AGENT_PWD_VAULT=work
+agent-pwd --vault work unlock
+agent-pwd --vault work cred add ssh bastion
+agent-pwd vault list                 # 名称、是否已初始化、是否已解锁、expires_at
+agent-pwd lock                       # 只锁当前寻址的 vault
+agent-pwd lock --all                 # 锁定所有已解锁的 vault
+```
+
+不传 `--vault`（且未设 `AGENT_PWD_VAULT`）时寻址名为 `default` 的 vault，也就是单 vault 用法一直在用的那个。vault 名必须匹配 `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`，不合法的名字在拼接任何路径之前就会被拒绝。
+
+vault 之间不共享任何东西：解锁其中一个不会影响其他；一个 vault 里的凭据 label 在另一个里不可见；在一个 vault 签发的 `fill` 句柄不能在另一个里消费；每个 vault 的脱敏器只知道自己的密钥。主机密钥同样按 vault 划分，所以同一台服务器需要在每个 vault 里各信任一次。
 
 ## 2. 安装、升级与服务管理
 
@@ -112,7 +138,7 @@ agent-pwd init
 # 提示：master password，然后 confirm master password
 ```
 
-`init` 接受 `--password` / `--new-password` 用于自动化，两者都表示主密码。它会创建数据目录、写入加密的 `vault.dat` 并安装默认策略规则。主密码永不存储：丢失主密码即丢失整个 vault。
+`init` 接受 `--password` / `--new-password` 用于自动化，两者都表示主密码。它会创建数据目录并写入加密的 `vault.dat`。主密码永不存储：丢失主密码即丢失整个 vault。
 
 启动 daemon、解锁、检查状态：
 
@@ -124,9 +150,9 @@ agent-pwd lock
 ```
 
 - `unlock` 接受 `--password`（推荐使用交互式提示），返回已加载的凭据数量。
-- `unlock --duration <Go duration>`（如 `unlock --duration 30m`）让本次解锁仅在指定时长内有效：这是从解锁时刻起算的绝对截止时间，期间不再按 8h 空闲超时锁定。到期后在下一条命令时惰性检测并锁定会话（清零密钥、取消待确认操作）。时长不得超过 daemon 的硬上限，超出会以 `BAD_ARGS`（退出码 1）失败，且不计入密码失败次数。不带 `--duration` 时仍使用默认空闲/硬超时。
-- `status` 报告 `unlocked`、`version`、`data_dir`、`vault`、`failures`、`session_id`、以 `*_seconds` 表示的实际生效超时、`pending`、`service`、`audit_ok` 与 `expires_at`，绝不打印密钥。
-- `lock` 清零会话密钥、重置脱敏器，并使 fill handle 与待确认操作失效。之后用 `agent-pwd unlock` 重新解锁。
+- `unlock --duration <Go duration>`（如 `unlock --duration 30m`）让本次解锁仅在指定时长内有效：这是从解锁时刻起算的绝对截止时间，期间不再按 8h 空闲超时锁定。到期后在下一条命令时惰性检测并锁定会话（清零密钥、使 fill 句柄失效）。时长不得超过 daemon 的硬上限，超出会以 `BAD_ARGS`（退出码 1）失败，且不计入密码失败次数。不带 `--duration` 时仍使用默认空闲/硬超时。
+- `status` 报告 `unlocked`、`version`、`data_dir`、`vault`（名称）、`vault_path`、`failures`、`session_id`、以 `*_seconds` 表示的实际生效超时、`pending`、`service`、`audit_ok` 与 `expires_at`，绝不打印密钥。
+- `lock` 清零会话密钥、重置脱敏器，并使 fill handle 失效。之后用 `agent-pwd unlock` 重新解锁。
 
 会话默认值，均可在 **daemon 启动时**用 Go duration 字符串（如 `12h`、`30m`）覆盖：
 
@@ -134,7 +160,6 @@ agent-pwd lock
 |---|---|---|
 | 空闲超时 | 8h | `AGENT_PWD_IDLE_TIMEOUT` |
 | 自解锁起的硬上限 | 8760h（一年） | `AGENT_PWD_HARD_TIMEOUT` |
-| 待确认操作 TTL | 5m | `AGENT_PWD_CONFIRM_TTL` |
 | fill handle TTL | 60s | `AGENT_PWD_FILL_TTL` |
 
 ```bash
@@ -194,13 +219,13 @@ agent-pwd cred add envvar deploy-token
 | `value` | string | `envvar` | 兼容 | `key` 对应的值 |
 | `vars` | object | `envvar` | 是 | 环境变量名到值的映射，例如 `{"DEPLOY_TOKEN":"…","REGISTRY_USER":"…"}`；变量名冲突时 `vars` 优先于 `key`/`value`。`vars` 与 `key`/`value` 至少提供一种 |
 
-`cred add` 其他标志：`--risk normal|high`（默认 `normal`；`high` 会让该凭据的所有动作强制确认）、`--tags a,b,c`（逗号分隔）和 `--port N`。`--port` 仅为兼容别名：无论端口来自 `--secret` 还是交互提示，它都会覆盖 `secret.port`。自动化时请始终把规范的 `port` 字段放进 `--secret`。
+`cred add` 其他标志：`--tags a,b,c`（逗号分隔）和 `--port N`。`--port` 仅为兼容别名：无论端口来自 `--secret` 还是交互提示，它都会覆盖 `secret.port`。自动化时请始终把规范的 `port` 字段放进 `--secret`。
 
 每类凭据的具体示例：
 
 ```bash
 # web：交互式（密码隐藏输入）
-agent-pwd cred add web github --tags work,2fa --risk high
+agent-pwd cred add web github --tags work,2fa
 
 # web：自动化
 agent-pwd cred add web github \
@@ -240,15 +265,15 @@ agent-pwd cred add envvar deploy-token \
 按 label 覆盖语义：
 
 - label 是主键。先执行 `cred add web github`，再执行一次同名命令，会原地替换第一条记录。
-- `id` 与 `created_at` 保留；`kind`、`risk_level`、`tags`、`updated_at` 及 secret 字段被替换。
-- 如果旧 vault 中存在重复 label，再次添加该 label 会只保留一条并删除重复项，从而使策略引用与审计 ID 保持稳定。
+- `id` 与 `created_at` 保留；`kind`、`tags`、`updated_at` 及 secret 字段被替换。
+- 如果旧 vault 中存在重复 label，再次添加该 label 会只保留一条并删除重复项，从而使审计 ID 保持稳定。
 - 任何引用凭据的地方都可用 `--cred github`（label）或 `cred_...` ID。人和 agent 都应使用 label。
 - 解析顺序是确定的：先匹配所有 label，再匹配 ID。如果某个凭据的 label 恰好等于另一个凭据的 ID，label 优先。
 
 查看与删除：
 
 ```bash
-agent-pwd cred list                  # 仅元数据：id、kind、label、risk_level、tags、时间戳
+agent-pwd cred list                  # 仅元数据：id、kind、label、tags、时间戳
 agent-pwd cred show github           # 按 label；只有元数据，不存在输出 secret 的路径
 agent-pwd cred show cred_ab12cd34ef567890
 agent-pwd cred rm github             # 按 label
@@ -267,47 +292,7 @@ agent-pwd cred restore --from /path/to/data-dir/vault.dat.bak.2
 agent-pwd unlock
 ```
 
-## 5. 策略引擎
-
-策略规则保存在加密 vault 中，自上而下判定；第一条同时匹配凭据 pattern、动作与条件的规则胜出。若无任何规则匹配，决策为 `confirm`（既不静默 `allow`，也不会硬 `deny` 导致新凭据完全不可用）。pattern 是 Go `path.Match` glob，匹配对象是 `<kind>:<id>`，例如 `ssh:cred_ab12...`，而不是 label。
-
-`init` 安装的默认规则，按优先级排列：
-
-| # | Rule ID | `cred_pattern` | `action` | `condition` | Decision |
-|---|---|---|---|---|---|
-| 1 | `default-ssh` | `ssh:*` | `ssh` | — | `allow` |
-| 2 | `default-sql-read` | `db:*` | `sql` | `sql_readonly` | `allow` |
-| 3 | `default-redis-read` | `redis:*` | `redis` | — | `allow` |
-| 4 | `default-fill` | `*` | `fill` | — | `allow` |
-| 5 | `default-env` | `*` | `env` | — | `allow` |
-| 6 | `default-sql-write` | `*` | `sql` | — | `confirm` |
-| 8 | `default-fallback` | `*` | `*` | — | `confirm` |
-
-条件说明：
-
-- `sql_readonly`：去掉注释并裁剪后，查询以 `SELECT`、`SHOW`、`DESCRIBE`、`DESC` 或 `EXPLAIN` 开头，且不包含第二条语句。允许单个结尾 `;`；`WITH` 被视为写操作，需要确认。
-- 无条件表示规则适用于所有匹配动作。
-
-新规则插入到**最前面**，因此最新规则优先级最高：
-
-```bash
-agent-pwd policy add --cred-pattern 'ssh:*' --action ssh --decision deny
-agent-pwd policy add --cred-pattern 'redis:*' --action redis --decision confirm
-agent-pwd policy add --cred-pattern 'db:cred_ab12cd34ef567890' --action sql --condition sql_readonly --decision allow --id allow-one-sql
-agent-pwd policy add --cred-pattern 'db:*' --action '*' --decision confirm
-agent-pwd policy list
-agent-pwd policy rm allow-one-sql
-```
-
-注意事项：
-
-- `--decision` 必须是 `allow`、`confirm` 或 `deny`；`--condition` 必须是空或 `sql_readonly`。
-- `--id` 可选；省略时 daemon 生成 `rule_...`，重复 ID 会被拒绝。`policy rm <id>` 使用的是规则 ID，不是凭据 ID。
-- 优先级即列表顺序：`policy list` 显示的顺序就是判定顺序。宽泛的 `deny` 放在窄范围 `allow` 之前会立即终止判定。
-- `risk: high` 的凭据会把命中的 `allow` 降级为 `confirm`。命中的 `deny` 绝对优先，不会被降级，也不会被后面的规则覆盖。
-- `action` 取值为 `ssh`、`sql`、`api`、`fill`、`env` 或 `*`。被拒绝的动作同样会以 `denied` 结果写入审计日志。
-
-## 6. 动作
+## 5. 动作
 
 所有动作命令都接受 `--cred <label/id>`，默认输出 JSON，返回脱敏结果。请用 `--` 分隔 CLI 选项与远程命令或 SQL 文本。动作执行超时为 30 秒；输出上限 1 MiB（截断时 `truncated: true`），SQL 结果上限 1000 行。运行下文任何示例前，先用 `agent-pwd cred add <type> <label>` 创建示例引用的凭据（敏感字段通过交互提示输入，见第 4 节）。
 
@@ -337,14 +322,14 @@ agent-pwd sql query --cred analytics -- 'SELECT id, email FROM users WHERE id = 
 # MySQL 占位符风格，两个绑定参数
 agent-pwd sql query --cred prod-mysql -- 'SELECT id FROM users WHERE team = ? AND active = ?' --arg ops --arg 1
 
-# 写操作命中 default-sql-write，返回退出码 10 等待确认
+# 写操作直接执行：不再有任何审批环节
 agent-pwd sql query --cred prod-mysql -- 'UPDATE users SET active = 0 WHERE id = 42'
 ```
 
 只读路径规则：
 
-- `SELECT`、`SHOW`、`DESCRIBE`、`DESC`、`EXPLAIN` 对 `db:*` 自动放行；其他起始动词（包括 `WITH`）需要确认。
-- 多语句输入不算只读：允许一个结尾分号，出现第二个 `;` 则拒绝。分类前会去掉注释，因此注释花招无法伪装成读操作。MySQL 连接还设置了 `multiStatements=false`。
+- 读和写都按原样执行，不再有读写分类。`DELETE`、`DROP` 在 vault 解锁后会立刻生效，所以请把一个已解锁的 `db` 凭据视为它所连用户的完整权限。
+- MySQL 连接设置了 `multiStatements=false`，因此一次调用仍然只执行一条语句。
 - PostgreSQL 使用 TLS（`sslmode=require`），默认端口 5432。
 
 ### Redis
@@ -358,7 +343,7 @@ agent-pwd redis cmd --cred cache -- 'GET' --arg 'session:42'
 agent-pwd redis cmd --cred cache -- 'LRANGE queue:jobs' --arg 0 --arg 9
 ```
 
-- 只接受只读命令 `GET`、`MGET`、`HGET`、`HGETALL`、`HMGET`、`LRANGE`、`LLEN`、`SMEMBERS`、`SISMEMBER`、`ZRANGE`、`ZSCORE`、`TTL`、`PTTL`、`EXISTS`、`TYPE`、`INFO`、`DBSIZE`。其他命令——包括 `SET` 和 `DEL`——即使放宽策略也会被执行器拒绝，这也是 `default-redis-read` 不需要条件的原因。
+- 只接受只读命令 `GET`、`MGET`、`HGET`、`HGETALL`、`HMGET`、`LRANGE`、`LLEN`、`SMEMBERS`、`SISMEMBER`、`ZRANGE`、`ZSCORE`、`TTL`、`PTTL`、`EXISTS`、`TYPE`、`INFO`、`DBSIZE`。其他命令——包括 `SET` 和 `DEL`——会被执行器直接拒绝，这也是系统中仅存的写操作防线。
 - 若凭据中有密码，会自动发送 `AUTH`；密码可选，因为无认证的 Redis 很常见。默认端口 6379。
 - 结果包含 `output` 与 `truncated`；值在输出前会脱敏。
 - 这个动作拒绝 `db` 凭据，`sql query` 也拒绝 `redis` 凭据：两种 kind 不再重叠。
@@ -396,7 +381,7 @@ agent-pwd fill --cred github --field password --field totp
 agent-pwd fill apply --handle <handle> -- python3 ./login.py
 ```
 
-重复 `--field` 可以把同一个凭据的多个值放进一个 handle（最多 8 个）。这些值共享一次策略判定、一个 TTL、一次消费；`fill apply` 的结果会用 `fields` 报告注入了哪些字段名。子进程的接收方式：
+重复 `--field` 可以把同一个凭据的多个值放进一个 handle（最多 8 个）。这些值共享一个 TTL、一次消费；`fill apply` 的结果会用 `fields` 报告注入了哪些字段名。子进程的接收方式：
 
 | handle 携带 | 环境变量 | stdin |
 |---|---|---|
@@ -425,52 +410,7 @@ handle 默认 60 秒过期（daemon 启动时通过 `AGENT_PWD_FILL_TTL` 配置�
 - fill 值与一次性 token 只存在于 daemon 内存中；跨 CLI 边界的只有不透明 handle 和结果引用。
 - 大小上限与行数限制可减少超大响应带来的意外泄漏。这些是纵深防御，不能替代审查子进程的行为。
 
-## 7. 确认流程
-
-高风险动作不会静默失败。CLI 打印待确认 JSON 对象并以退出码 `10` 退出：
-
-```json
-{
-  "status": "pending",
-  "confirmation_id": "c_0123456789abcdef",
-  "poll_token": "<poll_token>",
-  "expires_at": "2026-11-27T12:34:56Z",
-  "reason": "rule:default-sql-write",
-  "summary": "db/prod-mysql sql UPDATE users ...",
-  "next": "tell the human the confirmation_id and poll token; then run agent-pwd confirm result <id> --token <poll_token>"
-}
-```
-
-Agent 必须在此停止：不要重试、屏蔽或自动批准，应把 `confirmation_id` 与 `poll_token` 交给人类。
-
-```bash
-# 人类在另一个终端操作：Touch ID / Windows Hello，失败后回退主密码
-agent-pwd confirm approve c_0123456789abcdef
-
-# 强制走主密码路径（Linux 没有系统生物识别 API 时适用）
-agent-pwd confirm approve c_0123456789abcdef --no-biometric
-# 可用 --password；推荐交互式提示
-
-# 拒绝动作
-agent-pwd confirm deny c_0123456789abcdef
-
-# 仅取一次最终结果
-agent-pwd confirm result c_0123456789abcdef --token <poll_token>
-
-# 轮询直到做出决定
-agent-pwd confirm result c_0123456789abcdef --token <poll_token> --wait
-```
-
-细节：
-
-- `confirm approve` 在平台支持时使用原生生物识别（macOS Touch ID、Windows Hello，Linux 无），然后回退到主密码证明。客户端把密码派生为 HMAC proof，密码本身永不发送给 daemon。`--no-biometric` 跳过原生验证。
-- `confirm result` 对**最终**结果是一次性的：第一次取到终态结果后 poll token 即失效。状态仍为 `pending` 时反复轮询是安全的，取最终结果则不行。
-- `--wait` 每 500 ms 轮询一次直到有决定（客户端上限约 6 分钟）。AI 契约还记载了在原动作上使用 `--wait` 让动作阻塞到人类决定；否则按上面的方式使用 `confirm result`。
-- 待确认操作仅存在于 daemon 内存，默认 5 分钟后过期（`AGENT_PWD_CONFIRM_TTL`）。过期时审计记录 `timeout` 与 `TIMEOUT`。`lock` 会取消待确认操作；daemon 重启会取消所有待确认操作，之后 `confirm approve` 返回 `NOT_FOUND`。
-- 审计记录依次标记 `started`，然后 `approved` / `denied` / `timeout`，执行完成后标记 `completed`。已批准的动作仍可能在执行阶段失败；该错误由 `confirm result` 返回并使用对应退出码。
-- 因此无人值守任务按设计会在高风险动作处停下。系统不支持自动批准。
-
-## 8. 审计与运维
+## 6. 审计与运维
 
 ### 审计日志
 
@@ -479,7 +419,7 @@ agent-pwd audit tail --n 50         # 最新记录，默认 50 条，不含敏�
 agent-pwd audit verify              # 校验完整哈希链
 ```
 
-`audit.log` 每行都是 JSON，字段包括 `seq`、`ts`、`credential_id`、`action`、`decision`、`confirm_source`、`outcome`、`result_code`、`detail_hash`、`policy_rule`、`client`、`prev_hash` 与 `hash`。哈希是前一条哈希与规范化记录的 SHA-256。`audit verify` 可检测格式错误的行、序号缺口、`prev_hash` 不一致、哈希不匹配及时间戳倒退；正常时返回 `ok`、`records`、`first_seq`、`last_seq`，异常时给出 `problem`。daemon 启动时校验链，若已损坏则拒绝 `unlock` 并返回 `CORRUPT`。写入采用追加、加锁与 fsync；审计写入失败会阻止动作执行，若发生在执行之后则会锁定会话。
+`audit.log` 每行都是 JSON，字段包括 `seq`、`ts`、`credential_id`、`action`、`outcome`、`result_code`、`detail_hash`、`client`、`prev_hash` 与 `hash`。`decision`、`confirm_source` 与 `policy_rule` 仍会输出但恒为空：哈希链覆盖的是解析后的记录，删掉这些字段会让策略引擎移除之前写入的记录全部校验失败。哈希是前一条哈希与规范化记录的 SHA-256。`audit verify` 可检测格式错误的行、序号缺口、`prev_hash` 不一致、哈希不匹配及时间戳倒退；正常时返回 `ok`、`records`、`first_seq`、`last_seq`，异常时给出 `problem`。daemon 在某个 vault 首次被使用时校验它的链，若已损坏则拒绝 `unlock` 并返回 `CORRUPT`。写入采用追加、加锁与 fsync；审计写入失败会阻止动作执行，若发生在执行之后则会锁定会话。
 
 ### 健康检查与密码轮换
 
@@ -489,7 +429,7 @@ agent-pwd rotate-password           # 提示输入当前主密码与新主密码
 agent-pwd rotate-password --new-salt
 ```
 
-`doctor` 报告 `data_dir`、`dir_permissions`、`vault_exists`、`audit_ok`、`audit_records`、`audit_problem`、`backups`、`newest_backup`、`daemon`、`service`、`platform`、`security_note` 与 `unlocked`。轮换需要会话已解锁并校验旧密码（输错同样计入第 3 节所述退避）。不加 `--new-salt` 时只用新 KEK 重新包裹 DEK；加 `--new-salt` 时会派生全新的 DEK 并重新加密所有凭据。
+`doctor` 报告 `data_dir`、`dir_permissions`、`vault`（名称）、`vault_path`、`vault_exists`、`audit_ok`、`audit_records`、`audit_problem`、`backups`、`newest_backup`、`daemon`、`service`、`platform`、`security_note` 与 `unlocked`。轮换需要会话已解锁并校验旧密码（输错同样计入第 3 节所述退避）。不加 `--new-salt` 时只用新 KEK 重新包裹 DEK；加 `--new-salt` 时会派生全新的 DEK 并重新加密所有凭据。
 
 ### 服务、备份与 i18n
 
@@ -509,7 +449,7 @@ agent-pwd docs --format json
 
 语言优先级：`--lang` > `AGENT_PWD_LANG` > `en`。`--lang zh-CN` 与 `--lang=zh-CN` 等价；别名 `zh`、`zh-cn`、`zh_cn`、`zh-hans`、`zh_hans` 映射到 `zh-CN`，不支持的值回退到 `en`。系统区域设置永远不会被读取。只翻译面向人的文字：命令、标志、JSON key、枚举、决策值、退出码/错误码、ID、token 和文件路径都保持原样。`make docs` 重新生成两份契约文件；`make docs-check` 校验它们是否同步。`--json` 是默认输出模式，`--human` 切换为紧凑文本。
 
-## 9. 故障排查
+## 7. 故障排查
 
 | 现象 | 可能原因 | 处理方式 |
 |---|---|---|
@@ -517,28 +457,24 @@ agent-pwd docs --format json
 | 退出码 `20`，"vault is locked; run agent-pwd unlock" | 会话空闲（8h）、硬上限（一年）或 `--duration` 时长到期、调用过 `lock`，或 daemon 重启清空内存 | 执行 `agent-pwd unlock`；启动时检查 `AGENT_PWD_IDLE_TIMEOUT` / `AGENT_PWD_HARD_TIMEOUT`。 |
 | "too many failed attempts; retry in Ns" | 主密码错误触发指数退避 | 等待提示的秒数；`status` 显示 `failures`。失败 5 次后 daemon 停止，请有意重启。 |
 | `rotate-password` 报 "wrong master password" | 提供的当前密码错误 | 输入真正的当前密码；该失败同样计入退避。 |
-| 退出码 `30` / `DENIED`，"policy denied this action (rule ...)" | 命中 `deny` 规则，或动作被策略阻止 | 如实报告拒绝；用 `agent-pwd policy list` 检查。不要尝试绕过。 |
 | 退出码 `40` / `NOT_FOUND`，"credential not found" | `--cred` 值错误，或凭据被删除/覆盖 | 查看 `agent-pwd cred list`；使用当前 label 或 `cred_...` ID。 |
 | unlock 报 `CORRUPT`、`audit_ok: false` | 审计哈希链损坏 | 执行 `agent-pwd audit verify` 并用 `doctor` 检查；必要时恢复已核对的备份。不要编辑 `audit.log`。 |
 | "unknown, used or expired fill handle" | handle 已被消费、已过期（默认 60s），或会话/客户端改变 | 重新申请 `fill` handle，并在 TTL 内由同一客户端 apply；检查 `AGENT_PWD_FILL_TTL`。 |
-| `confirm result` 报 "confirmation not found" | 待确认操作已过期（5m）、被锁定/取消，或 daemon 重启 | 在人类可决策后重新执行原动作；待确认状态仅在内存中。 |
 | "invalid poll token" | token 错误，或最终结果已被取走一次 | 使用原退出码 10 响应中的 `poll_token`；最终结果只能取一次。 |
-| 确认一直处于 `pending` | 尚无人批准；系统有意不支持无人值守批准 | 请人类运行 `confirm approve <id>`；需要阻塞时用 `--wait`。 |
 | 一个 label 出现两条记录，或发生意外覆盖 | 旧 vault 有重复 label；现在 label 是主键 | 用期望的数据重新执行 `cred add <kind> <label>` 以去重，再用 `cred list` 核对。 |
 | SSH 报 "no known_hosts at ..." | 严格主机密钥校验未找到信任库 | 把主机密钥添加到 `<data-dir>/known_hosts`；测试之外避免使用 `--insecure-host-key`。 |
 | SSH/SQL/Redis 返回退出码 `1` 及执行器错误 | 凭据 kind 与动作不匹配、`protocol` 不对或远端报错 | 让凭据 kind 匹配动作（`ssh`+`ssh exec`、`db`+`sql query`、`redis`+`redis cmd`、`envvar`+`env run`）；查看 `error.message`。 |
-| Linux：确认时没有生物识别弹窗 | 没有系统级生物识别 API | 使用 `confirm approve --no-biometric` 并输入主密码。 |
 | macOS：服务反复重启或丢失会话 | 服务启动了会脱离终端的 daemon 形式 | 重新安装服务；它必须运行 `daemon --foreground`（LaunchAgent 已自动处理）。 |
 | Windows：连不上 daemon | 命名管道 ACL 仅允许当前用户与 SYSTEM | 用启动 daemon 的同一用户运行 CLI；检查 `service status`。 |
 
-平台说明：macOS 使用 LaunchAgent 与 Touch ID helper；Linux 使用 systemd user unit（或手动启动）和主密码确认，并通过 `PR_SET_DUMPABLE=0` 阻止 core dump，但无法阻止同用户 `ptrace`；Windows 使用计划任务、命名管道 ACL 以及可用的 Windows Hello。数据目录与路径见第 1 节；`AGENT_PWD_HOME` 可覆盖它们。
+平台说明：macOS 使用 LaunchAgent；Linux 使用 systemd user unit（或手动启动），并通过 `PR_SET_DUMPABLE=0` 阻止 core dump，但无法阻止同用户 `ptrace`；Windows 使用计划任务和命名管道 ACL。数据目录与路径见第 1 节；`AGENT_PWD_HOME` 可覆盖它们。
 
-## 10. 安全边界
+## 8. 安全边界
 
 设计上受到保护：
 
 - 明文密钥不会进入 CLI 输出、`cred show`、`vault.dat`、`audit.log` 或 AI 上下文；所有对外文本都经过脱敏。
-- 高风险动作无法静默完成；拒绝、批准与超时均有审计。
+- 每个动作在执行前后都会写审计，agent 做过的事情事后都看得见。
 - 复制走的 vault 若无主密码无法读取；Argon2id 提供离线保护。
 - 审计被改写、删除或重排都可通过哈希链发现。
 - 会话密钥在锁定、空闲超时、硬超时、daemon 停止及审计写入失败后清零。
@@ -550,9 +486,9 @@ agent-pwd docs --format json
 - 账户被攻陷、物理接触、胁迫，或人类明确授权接收注入密钥的恶意子进程。
 - 已被允许运行的子进程滥用 `fill` handle。`fill` 是一种能力（capability）：保证的是 `agent-pwd` 自身不打印值，且动作可审计、可吊销（`lock`、`cred rm`）。
 
-二次确认防的是注入误导，不是入侵：它阻止被误导的 agent 悄悄完成高风险动作，但不能阻止同一用户的恶意进程伪造确认。操作系统账户才是真正的安全下限。疑似漏洞请按 [SECURITY.zh-CN.md](../SECURITY.zh-CN.md) 中的方式私密报告。
+现在没有审批环节，也没有策略引擎：vault 一旦解锁，agent 请求什么就执行什么，包括 SQL 写入和任意子进程。剩下的控制手段是：不用时锁上 vault、执行器自身的拒绝（Redis 只读白名单）、没有任何命令返回明文密钥，以及事后的审计链。如果某个动作必须不可能发生，就不要存那条凭据。操作系统账户才是真正的安全下限。疑似漏洞请按 [SECURITY.zh-CN.md](../SECURITY.zh-CN.md) 中的方式私密报告。
 
-## 11. 常用命令速查与链接
+## 9. 常用命令速查与链接
 
 | 任务 | 命令 |
 |---|---|
@@ -560,16 +496,15 @@ agent-pwd docs --format json
 | 查看版本 | `agent-pwd version` |
 | 安装 / 移除自启动 | `agent-pwd service install` / `agent-pwd service uninstall` / `agent-pwd service status` |
 | 启动 daemon | `agent-pwd daemon --foreground` 或 `agent-pwd daemon` |
-| 初始化 / 解锁 / 锁定 / 查看 | `agent-pwd init` / `agent-pwd unlock` / `agent-pwd lock` / `agent-pwd status` |
-| 添加凭据 | `agent-pwd cred add <web|ssh|db|redis|envvar> <label> [--secret JSON] [--risk normal|high] [--tags a,b] [--port N]` |
+| 初始化 / 解锁 / 锁定 / 查看 | `agent-pwd init` / `agent-pwd unlock` / `agent-pwd lock [--all]` / `agent-pwd status` |
+| 多 vault | `agent-pwd --vault <name> <command>`（默认 `default`，也可用 `AGENT_PWD_VAULT`）；`agent-pwd vault list` |
+| 添加凭据 | `agent-pwd cred add <web|ssh|db|redis|envvar> <label> [--secret JSON] [--tags a,b] [--port N]` |
 | 列表 / 查看 / 删除 / 恢复 | `agent-pwd cred list` / `agent-pwd cred show <label/id>` / `agent-pwd cred rm <label/id>` / `agent-pwd cred restore --from <backup>` |
-| 策略 | `agent-pwd policy add --cred-pattern '<glob>' --action '<glob>' --decision allow|confirm|deny [--condition ...] [--id ...]`；`agent-pwd policy list`；`agent-pwd policy rm <id>` |
 | SSH | `agent-pwd ssh exec --cred <label/id> -- '<command>' [--insecure-host-key]` |
 | SQL | `agent-pwd sql query --cred <label/id> -- '<SQL>' [--arg v]...` |
 | Redis | `agent-pwd redis cmd --cred <label/id> -- '<命令>' [--arg v]...` |
 | 环境变量注入 | `agent-pwd env run --cred <label/id> -- <command...>` |
 | fill / apply | `agent-pwd fill --cred <label/id> --field password|totp|username|<VAR>`（可重复）；`agent-pwd fill apply --handle <h> [--no-env] -- <command...>` |
-| 确认 | `agent-pwd confirm approve <id> [--no-biometric]` / `agent-pwd confirm deny <id>` / `agent-pwd confirm result <id> --token <poll_token> [--wait]` |
 | 审计 / 健康 | `agent-pwd audit tail [--n 50]` / `agent-pwd audit verify` / `agent-pwd doctor` |
 | 修改主密码 | `agent-pwd rotate-password [--new-salt]` |
 | 机器契约 / 帮助 / 语言 | `agent-pwd docs [--format md|json]`；`agent-pwd help`；`agent-pwd --lang en|zh-CN <command>` |
@@ -579,6 +514,6 @@ agent-pwd docs --format json
 - [AI 集成契约](contract.zh-CN.md)——由 `agent-pwd docs` 生成，包含精确的命令注册表与 JSON 契约。
 - [本地化指南](i18n.zh-CN.md)——支持的语言与不可翻译的机器 token。
 - [agent-pwd 技能](../skills/agent-pwd/SKILL.zh-CN.md)——面向 agent 的硬性规则与用法。
-- [可运行示例](../samples/README.zh-CN.md)——浏览器自动化、SSH、SQL、API、env、fill、确认流程与运维的可复制命令示例。
+- [可运行示例](../samples/README.zh-CN.md)——浏览器自动化、SSH、SQL、Redis、env、fill 与运维的可复制命令示例。
 - [README](../README.zh-CN.md)——安装快速上手与项目概览。
 - [安全政策](../SECURITY.zh-CN.md)——信任边界与漏洞私密报告方式。

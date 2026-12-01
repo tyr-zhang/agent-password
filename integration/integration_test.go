@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -101,37 +103,11 @@ func TestFullCLIAndDaemonFlow(t *testing.T) {
 		t.Fatalf("env output leaked canary: %v", res)
 	}
 
-	high := mustRun(t, "cred", "add", "envvar", "risky", "--risk", "high",
-		"--secret", `{"key":"RISK","value":"`+canary+`-risk"}`)
-	highID, _ := high["credential"].(map[string]any)["id"].(string)
-	highArgs := append([]string{"env", "run", "--cred", highID, "--"}, shell("true")...)
-	code, out := run(highArgs...)
-	if code != 10 {
-		t.Fatalf("high-risk action exit %d: %s", code, out)
-	}
-	var pending map[string]any
-	if err := json.Unmarshal([]byte(out), &pending); err != nil {
-		t.Fatal(err)
-	}
-	cid, _ := pending["confirmation_id"].(string)
-	token, _ := pending["poll_token"].(string)
-	if cid == "" || token == "" {
-		t.Fatalf("pending response missing tokens: %s", out)
-	}
-	mustRun(t, "confirm", "approve", cid, "--no-biometric", "--password", master)
-	var final map[string]any
-	for i := 0; i < 30; i++ {
-		final = mustRun(t, "confirm", "result", cid, "--token", token)
-		if final["status"] != "pending" {
-			break
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	if final["status"] != "done" {
-		t.Fatalf("unexpected result: %+v", final)
-	}
-	if code, _ := run("confirm", "result", cid, "--token", token); code != 1 {
-		t.Fatalf("poll token replay did not fail: %d", code)
+	// Writes and other side-effecting actions no longer wait for approval:
+	// an unlocked vault runs them immediately.
+	writeArgs := append([]string{"env", "run", "--cred", id, "--"}, shell("true")...)
+	if code, out := run(writeArgs...); code != 0 {
+		t.Fatalf("action should run without approval: exit %d: %s", code, out)
 	}
 
 	verify := mustRun(t, "audit", "verify")
@@ -204,7 +180,7 @@ func TestNoCommandOutputLeaksSecrets(t *testing.T) {
 
 	commands := [][]string{
 		{"status"}, {"cred", "list"}, {"cred", "show", ids[0]}, {"cred", "show", ids[2]},
-		{"policy", "list"}, {"audit", "tail"}, {"audit", "verify"}, {"doctor"}, {"docs"}, {"docs", "--lang", "zh-CN"},
+		{"audit", "tail"}, {"audit", "verify"}, {"doctor"}, {"docs"}, {"docs", "--lang", "zh-CN"},
 		{"fill", "--cred", ids[1], "--field", "password"},
 		{"fill", "apply", "--handle", handle, "--", "true"},
 		{"env", "run", "--cred", ids[3], "--", "true"},
@@ -217,7 +193,7 @@ func TestNoCommandOutputLeaksSecrets(t *testing.T) {
 			}
 		}
 	}
-	auditData, err := os.ReadFile(home + "/audit.log")
+	auditData, err := os.ReadFile(filepath.Join(home, "vaults", "default", "audit.log"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,59 +201,6 @@ func TestNoCommandOutputLeaksSecrets(t *testing.T) {
 		if strings.Contains(string(auditData), canary) {
 			t.Fatalf("audit log leaked %q", canary)
 		}
-	}
-}
-
-func TestConfirmationTimeout(t *testing.T) {
-	home := t.TempDir()
-	if err := os.Chmod(home, 0700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("AGENT_PWD_HOME", home)
-	mustRun(t, "init", "--password", master)
-	cfg := daemon.DefaultConfig()
-	cfg.ConfirmTTL = 1200 * time.Millisecond
-	d, err := daemon.New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- d.Run(ctx) }()
-	waitForDaemon(t)
-	defer func() {
-		cancel()
-		<-done
-	}()
-	mustRun(t, "unlock", "--password", master)
-	high := mustRun(t, "cred", "add", "envvar", "risky", "--risk", "high",
-		"--secret", `{"key":"X","value":"timeout-canary-1234"}`)
-	id, _ := high["credential"].(map[string]any)["id"].(string)
-	code, out := run("env", "run", "--cred", id, "--", "true")
-	if code != 10 {
-		t.Fatalf("expected exit 10, got %d: %s", code, out)
-	}
-	var pending map[string]any
-	_ = json.Unmarshal([]byte(out), &pending)
-	cid, _ := pending["confirmation_id"].(string)
-	token, _ := pending["poll_token"].(string)
-	time.Sleep(1600 * time.Millisecond)
-	for i := 0; i < 10; i++ {
-		code, out = run("confirm", "result", cid, "--token", token)
-		if code != 0 || !strings.Contains(out, `"status": "pending"`) {
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	if !strings.Contains(out, `"status": "timeout"`) {
-		t.Fatalf("unexpected timeout result: %d %s", code, out)
-	}
-	auditData, err := os.ReadFile(home + "/audit.log")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(auditData), `"outcome":"timeout"`) {
-		t.Fatal("timeout outcome was not audited")
 	}
 }
 
@@ -390,7 +313,7 @@ func TestPasswordRotationPreservesVault(t *testing.T) {
 		t.Fatalf("old password still accepted after rotation: %d", code)
 	}
 	res := mustRun(t, "env", "run", "--cred", id, "--", "true")
-	if res["decision"] != "allow" {
+	if res["exit_code"] != float64(0) || res["credential_id"] != id {
 		t.Fatalf("credential unusable after rotation: %+v", res)
 	}
 }
@@ -429,14 +352,97 @@ func TestChineseOutputKeepsMachineTokens(t *testing.T) {
 		t.Fatalf("credential id format changed: %q", id)
 	}
 	res := mustRun(t, "env", "run", "--cred", id, "--", "true")
-	if res["decision"] != "allow" || res["exit_code"] != float64(0) {
+	if res["credential_id"] != id || res["exit_code"] != float64(0) {
 		t.Fatalf("action machine tokens changed: %+v", res)
 	}
 	if strings.Contains(mustJSON(res), "bilingual-canary-1234") {
 		t.Fatal("secret leaked in Chinese mode")
 	}
 	code, docsOut := run("docs")
-	if code != 0 || !strings.Contains(docsOut, "AI 集成契约") || !strings.Contains(docsOut, "confirmation_id") {
+	if code != 0 || !strings.Contains(docsOut, "AI 集成契约") || !strings.Contains(docsOut, "cred show") {
 		t.Fatalf("Chinese contract: %d %s", code, docsOut)
+	}
+}
+
+// TestTwoVaultsThroughCLI drives the real CLI: two vaults in one daemon, each
+// with its own master password, and no path from one to the other.
+func TestTwoVaultsThroughCLI(t *testing.T) {
+	const alphaCanary = "alpha-cli-canary-9876"
+	const betaCanary = "beta-cli-canary-5432"
+	home := t.TempDir()
+	if err := os.Chmod(home, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AGENT_PWD_HOME", home)
+
+	mustRun(t, "init", "--vault", "alpha", "--password", master)
+	mustRun(t, "init", "--vault", "beta", "--password", master+"-beta")
+
+	d, err := daemon.New(daemon.DefaultConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); _ = d.Run(ctx) }()
+	waitForDaemon(t)
+	defer func() {
+		cancel()
+		d.Stop()
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+			t.Error("daemon did not stop")
+		}
+	}()
+
+	mustRun(t, "unlock", "--vault", "alpha", "--password", master)
+	mustRun(t, "unlock", "--vault", "beta", "--password", master+"-beta")
+	mustRun(t, "cred", "add", "envvar", "shared-label", "--vault", "alpha",
+		"--secret", `{"vars":{"TOKEN":"`+alphaCanary+`"}}`)
+	mustRun(t, "cred", "add", "envvar", "shared-label", "--vault", "beta",
+		"--secret", `{"vars":{"TOKEN":"`+betaCanary+`"}}`)
+
+	// Each vault sees only its own value, and neither output carries the other.
+	for _, tc := range []struct{ vault, canary, other string }{
+		{"alpha", alphaCanary, betaCanary},
+		{"beta", betaCanary, alphaCanary},
+	} {
+		args := append([]string{"env", "run", "--vault", tc.vault, "--cred", "shared-label", "--"},
+			shell("echo LEN=${#TOKEN}")...)
+		res := mustRun(t, args...)
+		out := mustJSON(res)
+		if !strings.Contains(out, "LEN="+strconv.Itoa(len(tc.canary))) {
+			t.Fatalf("%s injected the wrong value: %s", tc.vault, out)
+		}
+		if strings.Contains(out, tc.canary) || strings.Contains(out, tc.other) {
+			t.Fatalf("%s leaked a canary: %s", tc.vault, out)
+		}
+	}
+
+	// A credential that exists only in alpha is unknown in beta.
+	mustRun(t, "cred", "add", "envvar", "alpha-only", "--vault", "alpha",
+		"--secret", `{"vars":{"TOKEN":"`+alphaCanary+`"}}`)
+	if code, out := run("cred", "show", "alpha-only", "--vault", "beta"); code == 0 {
+		t.Fatalf("beta resolved alpha's credential: %s", out)
+	}
+
+	// vault list reports both; lock --all closes both.
+	listed := mustJSON(mustRun(t, "vault", "list"))
+	for _, name := range []string{"alpha", "beta"} {
+		if !strings.Contains(listed, `"name":"`+name+`"`) {
+			t.Fatalf("vault list is missing %s: %s", name, listed)
+		}
+	}
+	mustRun(t, "lock", "--all")
+	for _, vault := range []string{"alpha", "beta"} {
+		if code, _ := run("cred", "list", "--vault", vault); code != 20 {
+			t.Fatalf("%s should be locked after lock --all (exit %d)", vault, code)
+		}
+	}
+
+	// Audit chains verify independently.
+	for _, vault := range []string{"alpha", "beta"} {
+		mustRun(t, "audit", "verify", "--vault", vault)
 	}
 }

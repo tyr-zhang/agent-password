@@ -4,11 +4,9 @@ import (
 	"bytes"
 	"testing"
 	"time"
-
-	"github.com/tyr-zhang/agent-password/internal/crypto"
 )
 
-func TestUnlockKeysProofAndLock(t *testing.T) {
+func TestUnlockKeysAndLock(t *testing.T) {
 	s := New(DefaultConfig())
 	if s.IsUnlocked() {
 		t.Fatal("new session is unlocked")
@@ -20,16 +18,9 @@ func TestUnlockKeysProofAndLock(t *testing.T) {
 	if err != nil || !bytes.Equal(gotDEK, dek) || !bytes.Equal(gotKEK, kek) {
 		t.Fatalf("keys: %v", err)
 	}
-	proof := crypto.Proof(kek, "c_1", "nonce")
-	if !s.VerifyProof("c_1", "nonce", proof) {
-		t.Fatal("proof rejected")
-	}
 	s.Lock()
 	if _, _, err := s.Keys(); err == nil {
 		t.Fatal("locked session returned keys")
-	}
-	if s.VerifyProof("c_1", "nonce", proof) {
-		t.Fatal("locked session verified a proof")
 	}
 }
 

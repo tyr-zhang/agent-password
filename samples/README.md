@@ -15,7 +15,7 @@ agent-pwd cred add <web|ssh|db|redis|envvar> <label>   # secret fields are promp
 agent-pwd cred list                                 # confirm the label you created
 ```
 
-Actions emit JSON by default (`--human` for compact text). Exit codes: `0` success, `10` pending confirmation, `20` locked or daemon absent, `30` policy denied, `40` credential not found, `1` other error.
+Actions emit JSON by default (`--human` for compact text). Exit codes: `0` success, `20` locked or daemon absent, `40` credential not found, `1` other error. An unlocked vault runs every action immediately — there is no approval step.
 
 `--cred` takes a label or an ID; labels are matched first, so the label wins. Replace every `my-*` label, host, URL and path below with your own.
 
@@ -41,7 +41,7 @@ agent-pwd sql query --cred my-db -- 'SELECT id, email, created_at FROM users WHE
 agent-pwd sql query --cred my-db -- 'SELECT table_name, table_rows FROM information_schema.tables WHERE table_schema = DATABASE() ORDER BY table_rows DESC LIMIT 20'
 agent-pwd sql query --cred my-pg -- 'EXPLAIN SELECT * FROM orders WHERE user_id = $1' --arg 42
 
-# write: matches the write policy and exits 10 until a human approves
+# write: runs immediately, like any other action
 agent-pwd sql query --cred my-db -- 'UPDATE users SET active = ? WHERE id = ?' --arg 1 --arg 42
 ```
 
@@ -57,7 +57,7 @@ agent-pwd redis cmd --cred my-cache -- 'HGETALL user:42'
 agent-pwd redis cmd --cred my-cache -- 'LRANGE queue:jobs' --arg 0 --arg 9
 ```
 
-Redis is its own kind and its own action: `sql query` refuses a `redis` credential and vice versa. Only the read-only allowlist is accepted (`GET`, `MGET`, `HGET`, `HGETALL`, `HMGET`, `LRANGE`, `LLEN`, `SMEMBERS`, `SISMEMBER`, `ZRANGE`, `ZSCORE`, `TTL`, `PTTL`, `EXISTS`, `TYPE`, `INFO`, `DBSIZE`) — a write such as `SET` is refused by the executor, not by policy. The default port is `6379` and the password is optional.
+Redis is its own kind and its own action: `sql query` refuses a `redis` credential and vice versa. Only the read-only allowlist is accepted (`GET`, `MGET`, `HGET`, `HGETALL`, `HMGET`, `LRANGE`, `LLEN`, `SMEMBERS`, `SISMEMBER`, `ZRANGE`, `ZSCORE`, `TTL`, `PTTL`, `EXISTS`, `TYPE`, `INFO`, `DBSIZE`) — a write such as `SET` is refused by the executor itself. The default port is `6379` and the password is optional.
 
 Need to call an HTTP API? There is no `api call` action: store the token in an `envvar` credential and hand it to `curl` (or any client) with `env run`, or issue a `fill` handle for a trusted script.
 
@@ -166,23 +166,18 @@ Note the `[REDACTED]` in that output: the query appears in the page title and UR
 
 A real login is the same pattern with different selectors: issue a `--field password` handle from a `web` credential and have your own Playwright script fill the login form. Driving browsers and locating elements is deliberately left to that trusted child; `agent-pwd` only hands it the value.
 
-## Pending confirmation
+## Multiple vaults
 
 ```bash
-agent-pwd cred add envvar risky-token --risk high      # or add a matching `confirm` policy rule
-agent-pwd env run --cred risky-token -- true           # exits 10, prints confirmation_id and poll_token
+agent-pwd --vault work init          # its own master password
+agent-pwd --vault work unlock
+agent-pwd --vault work cred add ssh bastion
+agent-pwd vault list                 # name, initialized, unlocked
+agent-pwd lock                       # closes the addressed vault
+agent-pwd lock --all                 # closes every open vault
 ```
 
-The approval steps are human-only — an agent must stop at exit `10` and surface both values:
-
-```bash
-agent-pwd confirm approve <confirmation_id>                       # Touch ID / Windows Hello
-agent-pwd confirm approve <confirmation_id> --no-biometric        # master-password fallback
-agent-pwd confirm result  <confirmation_id> --token <poll_token>  # one-shot final result
-agent-pwd confirm deny    <confirmation_id>                       # reject instead
-```
-
-Add `--wait` to `confirm result` to block until the human decides (client deadline about 6 minutes). Pending actions live only in daemon memory, expire after 5 minutes, and are cancelled by `lock` or a daemon restart.
+Every command addresses one vault; omitting `--vault` (and `AGENT_PWD_VAULT`) means `default`. Vaults share nothing: credentials, fill handles, audit chains and `known_hosts` all belong to exactly one.
 
 ## Ops and health
 
@@ -191,7 +186,6 @@ agent-pwd status
 agent-pwd doctor
 agent-pwd audit tail --n 50
 agent-pwd audit verify
-agent-pwd policy list
 agent-pwd rotate-password                              # interactive; needs an unlocked session
 agent-pwd cred restore --from ~/Library/Application\ Support/agent-pwd/vault.dat.bak.1
 ```

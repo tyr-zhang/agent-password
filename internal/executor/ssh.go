@@ -57,7 +57,7 @@ func (e *Executor) runSSH(ctx context.Context, cred *store.Credential, args map[
 		return nil, errors.New("executor: ssh credential has neither password nor private key")
 	}
 
-	callback, err := hostKeyCallback(boolArg(args, "insecure_host_key"))
+	callback, err := hostKeyCallback(e.dir, boolArg(args, "insecure_host_key"))
 	if err != nil {
 		return nil, err
 	}
@@ -121,13 +121,15 @@ func (e *Executor) runSSH(ctx context.Context, cred *store.Credential, args map[
 
 const second = 1e9
 
-func hostKeyCallback(insecure bool) (ssh.HostKeyCallback, error) {
+func hostKeyCallback(dir string, insecure bool) (ssh.HostKeyCallback, error) {
 	if insecure {
 		return ssh.InsecureIgnoreHostKey(), nil
 	}
-	dir, err := platform.DataDir()
-	if err != nil {
-		return nil, err
+	if dir == "" {
+		var err error
+		if dir, err = platform.DataDir(); err != nil {
+			return nil, err
+		}
 	}
 	file := filepath.Join(dir, "known_hosts")
 	if _, err := os.Stat(file); err != nil {

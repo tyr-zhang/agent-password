@@ -12,10 +12,9 @@ func testBody() *Body {
 	return &Body{
 		Schema: 1,
 		Credentials: []Credential{{
-			ID: "cred_1", Kind: KindWeb, Label: "example", RiskLevel: "normal",
+			ID: "cred_1", Kind: KindWeb, Label: "example",
 			Secret: Secret{Username: "alice", Password: "canary-secret-1111"},
 		}},
-		Policies: []Rule{{ID: "r1", CredPat: "*", Action: "*", Decision: "confirm"}},
 	}
 }
 

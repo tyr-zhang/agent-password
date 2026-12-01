@@ -72,17 +72,6 @@ func cryptoZero(b []byte) {
 	}
 }
 
-func TestProofBinding(t *testing.T) {
-	kek := bytes.Repeat([]byte{7}, KeyLen)
-	p := Proof(kek, "c_1", "nonce")
-	if !VerifyProof(kek, "c_1", "nonce", p) {
-		t.Fatal("proof did not verify")
-	}
-	if VerifyProof(kek, "c_2", "nonce", p) || VerifyProof(kek, "c_1", "other", p) {
-		t.Fatal("proof accepted with wrong binding")
-	}
-}
-
 func TestDefaultKDF(t *testing.T) {
 	p := DefaultKDF()
 	if p.Time != 3 || p.MemoryKiB != 64*1024 || p.Parallelism != 4 {

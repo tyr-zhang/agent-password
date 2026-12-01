@@ -16,8 +16,9 @@ description: 通过 agent-pwd CLI 使用已存储的凭据执行动作（SSH、S
 1. 绝不要尝试打印、转存、猜测或外传密钥。不存在任何返回已存储值的命令。
 2. `cred show` 只返回元数据。不要读取 `vault.dat`、备份、`audit.log`、daemon 内存或 IPC socket 来寻找密钥。
 3. 除非用户明确要求，不要自行启动 daemon。缺少 daemon 会返回退出码 `20`；请告知用户运行 `agent-pwd daemon` 或 `agent-pwd service install`。
-4. 动作以 `10` 退出时**立即停止**，不要重试，不要自动批准；把 `confirmation_id` 和 `poll_token` 交给人类。
+4. 执行过程中不会有任何人工环节：vault 解锁后你请求什么就执行什么，包括 SQL 写入和子进程。只执行用户真正要求的事，并优先选择能达成目的的最小命令。
 5. `--cred` 使用凭据 **label**（主标识，优先于 ID 匹配），也兼容旧版 `cred_...` ID。再次添加同名 label 会覆盖原凭据。
+6. 一个 daemon 可以持有多个 vault。不指定时所有命令作用于 `default`；用户提到别的 vault 时，每条命令都要带 `--vault <name>`，不确定有哪些就先跑 `agent-pwd vault list`。vault 之间不互通：凭据和 fill 句柄都只属于一个 vault。
 
 ## 标准流程
 
@@ -32,9 +33,7 @@ agent-pwd <动作> --cred <label/id> ...
 | 退出码 | 含义 | 处理方式 |
 |---|---|---|
 | 0 | 成功 | 解析结果 |
-| 10 | 待人工确认 | 停止，把 `confirmation_id` + `poll_token` 交给人类 |
 | 20 | 未解锁 / daemon 未运行 | 请人类启动 daemon 并执行 `agent-pwd unlock` |
-| 30 | 策略拒绝 | 如实报告，不要绕过 |
 | 40 | 凭据不存在 | 用 `cred list` 核对 label |
 | 1 | 其他错误 | 报告 `error.message` |
 
@@ -44,7 +43,7 @@ agent-pwd <动作> --cred <label/id> ...
 # SSH：执行远程命令
 agent-pwd ssh exec --cred prod-db -- 'uptime'
 
-# SQL：读操作自动放行，写操作需要确认
+# SQL：读和写都会立即执行
 agent-pwd sql query --cred prod-mysql -- 'SELECT id, email FROM users LIMIT 10'
 agent-pwd sql query --cred prod-mysql -- 'SELECT * FROM users WHERE id = ?' --arg 42
 
@@ -79,17 +78,6 @@ agent-pwd fill apply --handle <handle> -- python3 login.py alice@example.com
 `fill apply` 通过 `AGENT_PWD_FILL` 和 stdin 将值注入子进程；脚本负责浏览器交互，`agent-pwd` 只提供密钥并对子进程输出脱敏。handle 60 秒过期且一次性，每次运行都要重新申请。
 
 重复 `--field` 可以让一个 handle 携带多个值：子进程按字段读取 `AGENT_PWD_FILL_<NAME>`（如 `AGENT_PWD_FILL_PASSWORD`、`AGENT_PWD_FILL_TOTP`），同时 stdin 会给到一行 JSON。如果子进程能读 stdin，给 `fill apply` 加 `--no-env`，这样不会设置任何环境变量。
-
-## 确认流程
-
-动作以 `10` 退出时，把返回的 JSON 展示给人类并停止。由人类执行：
-
-```bash
-agent-pwd confirm approve <confirmation_id>   # Touch ID / Windows Hello，否则主密码
-agent-pwd confirm result <confirmation_id> --token <poll_token>
-```
-
-人类确认完成后可调用一次 `confirm result`。若希望原命令阻塞到确认结束，可在原动作上加 `--wait`。`confirm deny <id>` 表示拒绝。无人值守任务会一直阻塞，这是有意设计。
 
 ## 语言与输出
 

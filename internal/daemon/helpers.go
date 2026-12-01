@@ -18,7 +18,6 @@ import (
 	"github.com/tyr-zhang/agent-password/internal/crypto"
 	"github.com/tyr-zhang/agent-password/internal/i18n"
 	"github.com/tyr-zhang/agent-password/internal/platform"
-	"github.com/tyr-zhang/agent-password/internal/policy"
 	"github.com/tyr-zhang/agent-password/internal/protocol"
 	"github.com/tyr-zhang/agent-password/internal/store"
 )
@@ -143,14 +142,31 @@ func newID(prefix string) string {
 	return prefix + hex.EncodeToString(b)
 }
 
-func (d *Daemon) handleAdmin(req protocol.Request) protocol.Response {
+// handleLock closes vaults. It deliberately does not require an unlocked
+// session: locking is idempotent and must work even when the addressed vault
+// was never opened, otherwise `lock --all` would depend on the default vault
+// being unlocked.
+func (d *vaultCtx) handleLock(req protocol.Request) protocol.Response {
+	// `lock` closes the addressed vault; `--all` closes every open one.
+	if argBool(req.Args, "all") {
+		var locked []string
+		for _, v := range d.Daemon.unlockedVaults() {
+			v.sess.Lock()
+			v.store.Lock()
+			v.redactor.Reset()
+			locked = append(locked, v.name)
+		}
+		sort.Strings(locked)
+		return protocol.OK(map[string]any{"status": "locked", "vaults": locked})
+	}
+	d.sess.Lock()
+	d.store.Lock()
+	d.redactor.Reset()
+	return protocol.OK(map[string]any{"status": "locked", "vaults": []string{d.name}})
+}
+
+func (d *vaultCtx) handleAdmin(req protocol.Request) protocol.Response {
 	switch req.Op {
-	case "lock":
-		d.sess.Lock()
-		d.store.Lock()
-		d.pending.cancelAll()
-		d.redactor.Reset()
-		return protocol.OK(map[string]any{"status": "locked"})
 	case "cred.add":
 		return d.credAdd(req)
 	case "cred.list":
@@ -189,61 +205,6 @@ func (d *Daemon) handleAdmin(req protocol.Request) protocol.Response {
 		}
 		d.redactor.Reset(secretsOf(body)...)
 		return protocol.OK(map[string]any{"status": "removed", "id": ref})
-	case "policy.add":
-		body, err := d.store.Body()
-		if err != nil {
-			return protocol.Fail(protocol.CodeInternal, err.Error())
-		}
-		r := store.Rule{
-			ID:        argString(req.Args, "id"),
-			CredPat:   argString(req.Args, "cred_pattern"),
-			Action:    argString(req.Args, "action"),
-			Condition: argString(req.Args, "condition"),
-			Decision:  argString(req.Args, "decision"),
-		}
-		if r.ID == "" {
-			r.ID = newID("rule_")
-		}
-		if r.CredPat == "" || r.Action == "" || !policy.ValidDecision(r.Decision) || !policy.ValidCondition(r.Condition) {
-			return protocol.Fail(protocol.CodeBadArgs, "invalid rule (need cred_pattern, action, decision, optional condition)")
-		}
-		for _, existing := range body.Policies {
-			if existing.ID == r.ID {
-				return protocol.Fail(protocol.CodeExists, "rule id already exists")
-			}
-		}
-		body.Policies = append([]store.Rule{r}, body.Policies...)
-		if err := d.store.Save(body); err != nil {
-			return protocol.Fail(protocol.CodeInternal, err.Error())
-		}
-		return protocol.OK(map[string]any{"rule": r})
-	case "policy.list":
-		body, err := d.store.Body()
-		if err != nil {
-			return protocol.Fail(protocol.CodeInternal, err.Error())
-		}
-		return protocol.OK(map[string]any{"policies": body.Policies})
-	case "policy.rm":
-		body, err := d.store.Body()
-		if err != nil {
-			return protocol.Fail(protocol.CodeInternal, err.Error())
-		}
-		id := argString(req.Args, "id")
-		idx := -1
-		for i := range body.Policies {
-			if body.Policies[i].ID == id {
-				idx = i
-				break
-			}
-		}
-		if idx < 0 {
-			return protocol.Fail(protocol.CodeNotFound, "rule not found")
-		}
-		body.Policies = append(body.Policies[:idx], body.Policies[idx+1:]...)
-		if err := d.store.Save(body); err != nil {
-			return protocol.Fail(protocol.CodeInternal, err.Error())
-		}
-		return protocol.OK(map[string]any{"status": "removed", "id": id})
 	case "audit.tail":
 		recs, err := audit.Tail(d.auditPath, argInt(req.Args, "n", 50))
 		if err != nil {
@@ -257,7 +218,7 @@ func (d *Daemon) handleAdmin(req protocol.Request) protocol.Response {
 	}
 }
 
-func (d *Daemon) rotatePassword(req protocol.Request) protocol.Response {
+func (d *vaultCtx) rotatePassword(req protocol.Request) protocol.Response {
 	old := argString(req.Args, "old_password")
 	newPass := argString(req.Args, "new_password")
 	if old == "" || newPass == "" {
@@ -314,7 +275,7 @@ func findCredentialIndex(body *store.Body, ref string) int {
 	return -1
 }
 
-func (d *Daemon) credAdd(req protocol.Request) protocol.Response {
+func (d *vaultCtx) credAdd(req protocol.Request) protocol.Response {
 	body, err := d.store.Body()
 	if err != nil {
 		return protocol.Fail(protocol.CodeInternal, err.Error())
@@ -334,13 +295,6 @@ func (d *Daemon) credAdd(req protocol.Request) protocol.Response {
 	if err := validateSecret(kind, &s); err != nil {
 		return protocol.Fail(protocol.CodeBadArgs, err.Error())
 	}
-	risk := argString(req.Args, "risk_level")
-	if risk == "" {
-		risk = "normal"
-	}
-	if risk != "normal" && risk != "high" {
-		return protocol.Fail(protocol.CodeBadArgs, "risk_level must be normal or high")
-	}
 	now := time.Now()
 	id := newID("cred_")
 	createdAt := now
@@ -349,7 +303,7 @@ func (d *Daemon) credAdd(req protocol.Request) protocol.Response {
 		createdAt = body.Credentials[idx].CreatedAt
 	}
 	c := store.Credential{
-		ID: id, Kind: kind, Label: label, RiskLevel: risk,
+		ID: id, Kind: kind, Label: label,
 		Tags: argStrings(req.Args, "tags"), CreatedAt: createdAt, UpdatedAt: now, Secret: s,
 	}
 	if idx := findCredentialIndex(body, label); idx >= 0 {
@@ -426,7 +380,7 @@ var envNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 func validEnvName(name string) bool { return envNamePattern.MatchString(name) }
 
-func (d *Daemon) doctor(req protocol.Request) protocol.Response {
+func (d *vaultCtx) doctor(req protocol.Request) protocol.Response {
 	st, err := os.Stat(d.dataDir)
 	perms := "unknown"
 	if err == nil {
@@ -439,11 +393,10 @@ func (d *Daemon) doctor(req protocol.Request) protocol.Response {
 		newest = backups[0].ModTime.Format(time.RFC3339)
 	}
 	report, _ := audit.Verify(d.auditPath)
-	d.mu.RLock()
-	broken := d.auditBroken
-	d.mu.RUnlock()
-	return protocol.OK(map[string]any{
+	broken := d.checkAudit()
+	result := map[string]any{
 		"data_dir": d.dataDir, "dir_permissions": perms,
+		"vault": d.name, "vault_path": d.store.Path(),
 		"vault_exists": store.Exists(d.store.Path()),
 		"audit_ok":     report.OK && broken == nil, "audit_records": report.Records,
 		"audit_problem": strings.Join(nonEmpty(report.Problem, errText(broken)), "; "),
@@ -452,7 +405,14 @@ func (d *Daemon) doctor(req protocol.Request) protocol.Response {
 		"platform":      platform.Current().Name(),
 		"security_note": i18n.T(i18n.ParseLang(req.Lang), platform.Current().SecurityNote()),
 		"unlocked":      d.sess.IsUnlocked(),
-	})
+	}
+	if d.migrated {
+		result["migrated_layout"] = true
+	}
+	if d.layoutErr != nil {
+		result["layout_problem"] = d.layoutErr.Error()
+	}
+	return protocol.OK(result)
 }
 
 func errText(err error) string {

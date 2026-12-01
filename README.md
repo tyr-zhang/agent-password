@@ -13,7 +13,7 @@ A personal credential proxy for AI agents. Secrets are stored encrypted in a sin
 Traditional password managers optimize for humans reading secrets. This project optimizes for the opposite: an AI can *use* a credential to complete a task but cannot read the credential itself.
 
 - Five credential kinds: `web`, `ssh`, `db`, `redis`, `envvar`.
-- Policy engine: `allow` / `confirm` / `deny`; unknown actions default to `confirm`.
+- Multiple vaults in one daemon: `--vault work` (default `default`), each with its own master password, policies and audit chain.
 - Audit log with SHA-256 hash chaining; every action is traceable and revocable.
 - Single Go binary, `CGO_ENABLED=0`, macOS / Windows / Linux.
 
@@ -68,14 +68,9 @@ agent-pwd fill --cred <label/id> --field password
 agent-pwd fill apply --handle <handle> -- ./browser-automation
 ```
 
-High-risk actions exit with code `10` and return a `confirmation_id`; the action stays pending until a human approves it:
+An unlocked vault runs every action immediately: there is no approval step and no policy engine, so lock the vault (`agent-pwd lock`) when you are not using it.
 
-```bash
-agent-pwd confirm approve <id>     # Touch ID / Windows Hello, master-password fallback
-agent-pwd confirm result <id> --token <poll_token>
-```
-
-Exit codes: `0` success, `10` pending confirmation, `20` locked or daemon not running, `30` policy denied, `40` credential not found, `1` other error.
+Exit codes: `0` success, `20` locked or daemon not running, `40` credential not found, `1` other error.
 
 ## AI integration
 
@@ -83,9 +78,9 @@ Exit codes: `0` success, `10` pending confirmation, `20` locked or daemon not ru
 agent-pwd docs > ~/.claude/agent-pwd-contract.md
 ```
 
-Embed the generated contract in `CLAUDE.md` or an agent skill description. It documents capabilities, limits, JSON schemas, exit codes, and the confirmation workflow — including the explicit rule that the AI cannot read secrets.
+Embed the generated contract in `CLAUDE.md` or an agent skill description. It documents capabilities, limits, JSON schemas and exit codes — including the explicit rule that the AI cannot read secrets.
 
-A ready-to-use skill is provided at [`skills/agent-pwd/SKILL.md`](skills/agent-pwd/SKILL.md). The complete operator manual is [`docs/manual.md`](docs/manual.md). Copy-paste command examples for every scenario live in [`samples/README.md`](samples/README.md) — browser automation, SSH, SQL, API, env injection, fill, confirmation and ops.
+A ready-to-use skill is provided at [`skills/agent-pwd/SKILL.md`](skills/agent-pwd/SKILL.md). The complete operator manual is [`docs/manual.md`](docs/manual.md). Copy-paste command examples for every scenario live in [`samples/README.md`](samples/README.md) — browser automation, SSH, SQL, Redis, env injection, fill and ops.
 
 ## Languages
 
@@ -108,11 +103,11 @@ Precedence: `--lang` > `AGENT_PWD_LANG` > `en`. Machine-readable values (JSON ke
 
 `AGENT_PWD_HOME` overrides the directory. Vault, backups and audit log live there; files are `0600` and directories `0700` (Windows uses a per-user ACL).
 
-Session defaults: 8 hours idle, one year (8760h) hard cap, 5-minute confirmation timeout, 60-second fill handle. Override at daemon startup with `AGENT_PWD_IDLE_TIMEOUT`, `AGENT_PWD_HARD_TIMEOUT`, `AGENT_PWD_CONFIRM_TTL`, `AGENT_PWD_FILL_TTL` (Go durations such as `12h`). `agent-pwd status` shows the effective values.
+Session defaults: 8 hours idle, one year (8760h) hard cap, 60-second fill handle. Override at daemon startup with `AGENT_PWD_IDLE_TIMEOUT`, `AGENT_PWD_HARD_TIMEOUT`, `AGENT_PWD_FILL_TTL` (Go durations such as `12h`). `agent-pwd status` shows the effective values.
 
 ## Security model
 
-Protects against context injection reading plaintext, silent high-risk actions, copied vault files, and retrospective audit tampering. **Out of scope:** malware running as the same OS user, which can read process memory, replace the binary, or access the local socket. The operating-system account is the real security boundary. Confirmation prevents *misleading* an agent, not *intrusion*.
+Protects against context injection reading plaintext, copied vault files, and retrospective audit tampering. **Out of scope:** malware running as the same OS user, which can read process memory, replace the binary, or access the local socket; and anything an unlocked vault is asked to do — without an approval step, the lock is the control. The operating-system account is the real security boundary.
 
 See [SECURITY.md](SECURITY.md) for reporting instructions and the full [design document](docs/design/2026-11-26-personal-ai-credential-proxy-design.md).
 

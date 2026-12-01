@@ -49,8 +49,8 @@ func TestDocsCoversEveryPublicCommand(t *testing.T) {
 		lang    string
 		phrases []string
 	}{
-		{"en", []string{"## AI integration contract", "### Exit codes", "cred show", "confirmation_id", "Use credential labels with `--cred`"}},
-		{"zh-CN", []string{"## AI 集成契约", "### 退出码", "cred show", "confirmation_id", "`--cred` 使用凭据 label"}},
+		{"en", []string{"## AI integration contract", "### Exit codes", "cred show", "Use credential labels with `--cred`"}},
+		{"zh-CN", []string{"## AI 集成契约", "### 退出码", "cred show", "`--cred` 使用凭据 label"}},
 	}
 	for _, tc := range cases {
 		code, out := executeText("docs", "--lang", tc.lang)
@@ -73,7 +73,7 @@ func TestDocsCoversEveryPublicCommand(t *testing.T) {
 func TestDocsJSONMachineTokensStayStable(t *testing.T) {
 	en, zh := parseDocs(t, "en"), parseDocs(t, "zh-CN")
 	if en.Version != 1 || zh.Version != 1 || len(en.Commands) < 10 ||
-		len(en.ExitCodes) != 6 || len(zh.ExitCodes) != 6 || en.Contract == "" || zh.Contract == "" {
+		len(en.ExitCodes) != 4 || len(zh.ExitCodes) != 4 || en.Contract == "" || zh.Contract == "" {
 		t.Fatal("unexpected docs JSON shape")
 	}
 	if len(en.Commands) != len(zh.Commands) {
@@ -97,9 +97,15 @@ func TestDocsJSONMachineTokensStayStable(t *testing.T) {
 			t.Fatal("Chinese contract has no Chinese text")
 		}
 	}
-	for _, field := range []string{"status", "confirmation_id", "poll_token"} {
+	for _, field := range []string{"status", "unlocked", "error.code"} {
 		if !strings.Contains(en.Contract, field) || !strings.Contains(zh.Contract, field) {
 			t.Errorf("machine token %q missing from contract", field)
+		}
+	}
+	// The approval workflow is gone; no contract text may still promise one.
+	for _, gone := range []string{"confirmation_id", "poll_token", "exits 10"} {
+		if strings.Contains(en.Contract, gone) || strings.Contains(zh.Contract, gone) {
+			t.Errorf("contract still mentions the removed approval flow: %q", gone)
 		}
 	}
 }

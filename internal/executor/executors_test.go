@@ -17,7 +17,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-func testExec(secrets ...string) *Executor { return New(NewRedactor(secrets...)) }
+func testExec(secrets ...string) *Executor { return New(NewRedactor(secrets...), "") }
 
 func TestEnvRunInjectsAndRedacts(t *testing.T) {
 	const canary = "canary-env-12345678"

@@ -20,14 +20,20 @@ const (
 var ErrUnsupported = errors.New("executor: unsupported credential/action combination")
 
 type Executor struct {
+	// dir is the vault directory this executor belongs to: per-vault files
+	// such as known_hosts are resolved from it, never from the shared data
+	// directory, so one vault cannot vouch for another's host keys.
+	dir       string
 	redactor  *Redactor
 	timeout   time.Duration
 	mu        sync.Mutex
 	fillCalls map[string]*fillHandle
 }
 
-func New(redactor *Redactor) *Executor {
+// New builds an executor for one vault. dir is that vault's directory.
+func New(redactor *Redactor, dir string) *Executor {
 	return &Executor{
+		dir:       dir,
 		redactor:  redactor,
 		timeout:   30 * time.Second,
 		fillCalls: map[string]*fillHandle{},

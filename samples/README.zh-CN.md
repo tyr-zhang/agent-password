@@ -15,7 +15,7 @@ agent-pwd cred add <web|ssh|db|redis|envvar> <label>   # 敏感字段交互输�
 agent-pwd cred list                                 # 确认刚创建的 label
 ```
 
-动作默认输出 JSON（`--human` 可切换为紧凑文本）。退出码：`0` 成功、`10` 待确认、`20` 未解锁/daemon 未运行、`30` 策略拒绝、`40` 凭据不存在、`1` 其他错误。
+动作默认输出 JSON（`--human` 可切换为紧凑文本）。退出码：`0` 成功、`20` 未解锁/daemon 未运行、`40` 凭据不存在、`1` 其他错误。vault 解锁后所有动作都会立即执行——没有审批环节。
 
 `--cred` 接受 label 或 ID，优先匹配 label，因此 label 胜出。请把下文的 `my-*` label、主机、URL 和路径都换成你自己的。
 
@@ -41,7 +41,7 @@ agent-pwd sql query --cred my-db -- 'SELECT id, email, created_at FROM users WHE
 agent-pwd sql query --cred my-db -- 'SELECT table_name, table_rows FROM information_schema.tables WHERE table_schema = DATABASE() ORDER BY table_rows DESC LIMIT 20'
 agent-pwd sql query --cred my-pg -- 'EXPLAIN SELECT * FROM orders WHERE user_id = $1' --arg 42
 
-# 写操作：命中写策略，在人类批准前返回退出码 10
+# 写操作：和其他动作一样立即执行
 agent-pwd sql query --cred my-db -- 'UPDATE users SET active = ? WHERE id = ?' --arg 1 --arg 42
 ```
 
@@ -57,7 +57,7 @@ agent-pwd redis cmd --cred my-cache -- 'HGETALL user:42'
 agent-pwd redis cmd --cred my-cache -- 'LRANGE queue:jobs' --arg 0 --arg 9
 ```
 
-Redis 是独立的 kind、独立的动作：`sql query` 拒绝 `redis` 凭据，反之亦然。只接受只读命令白名单（`GET`、`MGET`、`HGET`、`HGETALL`、`HMGET`、`LRANGE`、`LLEN`、`SMEMBERS`、`SISMEMBER`、`ZRANGE`、`ZSCORE`、`TTL`、`PTTL`、`EXISTS`、`TYPE`、`INFO`、`DBSIZE`）——像 `SET` 这类写命令由执行器直接拒绝，而不是靠策略。默认端口 `6379`，密码可选。
+Redis 是独立的 kind、独立的动作：`sql query` 拒绝 `redis` 凭据，反之亦然。只接受只读命令白名单（`GET`、`MGET`、`HGET`、`HGETALL`、`HMGET`、`LRANGE`、`LLEN`、`SMEMBERS`、`SISMEMBER`、`ZRANGE`、`ZSCORE`、`TTL`、`PTTL`、`EXISTS`、`TYPE`、`INFO`、`DBSIZE`）——像 `SET` 这类写命令由执行器自身直接拒绝。默认端口 `6379`，密码可选。
 
 需要调用 HTTP API？没有 `api call` 动作了：把 token 存进 `envvar` 凭据，用 `env run` 交给 `curl`（或任何客户端），或者为可信脚本申请一个 `fill` 句柄。
 
@@ -166,23 +166,18 @@ search --headless --url https://en.wikipedia.org/ \
 
 真实登录是同一套模式，只是换选择器：用 `web` 凭据申请 `--field password` 句柄，再交给你自己的 Playwright 脚本去填登录表单。操作浏览器、定位元素的工作被刻意留给这个被信任的子进程，`agent-pwd` 只负责把值交给它。
 
-## 待确认流程
+## 多 vault
 
 ```bash
-agent-pwd cred add envvar risky-token --risk high      # 或添加一条命中 `confirm` 的策略规则
-agent-pwd env run --cred risky-token -- true           # 退出码 10，打印 confirmation_id 和 poll_token
+agent-pwd --vault work init          # 各自的主密码
+agent-pwd --vault work unlock
+agent-pwd --vault work cred add ssh bastion
+agent-pwd vault list                 # 名称、是否初始化、是否解锁
+agent-pwd lock                       # 只锁当前寻址的 vault
+agent-pwd lock --all                 # 锁定所有已解锁的 vault
 ```
 
-批准步骤只能由人类完成——AI 必须在退出码 `10` 处停下，并把这两个值交给人类：
-
-```bash
-agent-pwd confirm approve <confirmation_id>                       # Touch ID / Windows Hello
-agent-pwd confirm approve <confirmation_id> --no-biometric        # 主密码回退
-agent-pwd confirm result  <confirmation_id> --token <poll_token>  # 一次性取回最终结果
-agent-pwd confirm deny    <confirmation_id>                       # 拒绝
-```
-
-给 `confirm result` 加 `--wait` 可阻塞等待人类决定（客户端上限约 6 分钟）。待确认动作只存在于 daemon 内存中，默认 5 分钟过期，`lock` 或 daemon 重启都会取消它们。
+每条命令都只作用于一个 vault；不传 `--vault`（也未设 `AGENT_PWD_VAULT`）时就是 `default`。vault 之间不共享任何东西：凭据、fill 句柄、审计链和 `known_hosts` 都只属于一个。
 
 ## 运维与健康检查
 
@@ -191,7 +186,6 @@ agent-pwd status
 agent-pwd doctor
 agent-pwd audit tail --n 50
 agent-pwd audit verify
-agent-pwd policy list
 agent-pwd rotate-password                              # 交互输入；需要已解锁的会话
 agent-pwd cred restore --from ~/Library/Application\ Support/agent-pwd/vault.dat.bak.1
 ```

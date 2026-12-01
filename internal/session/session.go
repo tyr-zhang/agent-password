@@ -199,17 +199,6 @@ func (s *Session) ResetFailures() {
 	s.lockUntil = time.Time{}
 }
 
-// VerifyProof checks the HMAC proof computed by the confirming client from
-// the master password. The password itself never reaches the daemon.
-func (s *Session) VerifyProof(id, nonce, proof string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.statusLocked(); err != nil {
-		return false
-	}
-	return crypto.VerifyProof(s.kek, id, nonce, proof)
-}
-
 func (s *Session) Status() (unlocked bool, expiresAt time.Time, failures int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

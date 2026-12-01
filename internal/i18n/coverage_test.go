@@ -103,9 +103,9 @@ func TestEveryLiteralKeyIsTranslated(t *testing.T) {
 		})
 	}
 	for _, note := range []string{
-		"macOS: Touch ID confirmation via a bundled helper; same-user malware is outside the trust model.",
-		"Linux: no biometric confirmation (master password is required); PR_SET_DUMPABLE blocks core dumps but same-user ptrace remains possible.",
-		"Windows: pipe ACL restricted to the current user; Windows Hello is used when available, otherwise the master password is required.",
+		"macOS: the vault is unlocked with the master password; same-user malware is outside the trust model.",
+		"Linux: the vault is unlocked with the master password; PR_SET_DUMPABLE blocks core dumps but same-user ptrace remains possible.",
+		"Windows: pipe ACL restricted to the current user; the vault is unlocked with the master password.",
 	} {
 		if _, ok := catalogZHCN[note]; !ok {
 			missing = append(missing, "platform SecurityNote: "+note)

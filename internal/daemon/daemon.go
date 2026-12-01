@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -32,7 +33,6 @@ var errVaultMissing = errors.New("vault does not exist")
 type Config struct {
 	IdleTimeout time.Duration
 	HardTimeout time.Duration
-	ConfirmTTL  time.Duration
 	FillTTL     time.Duration
 }
 
@@ -40,7 +40,6 @@ func DefaultConfig() Config {
 	return Config{
 		IdleTimeout: session.DefaultIdleTimeout,
 		HardTimeout: session.DefaultHardTimeout,
-		ConfirmTTL:  session.DefaultConfirmTTL,
 		FillTTL:     session.DefaultFillTTL,
 	}
 }
@@ -61,7 +60,6 @@ func ConfigFromEnv() Config {
 	}
 	apply("AGENT_PWD_IDLE_TIMEOUT", &cfg.IdleTimeout)
 	apply("AGENT_PWD_HARD_TIMEOUT", &cfg.HardTimeout)
-	apply("AGENT_PWD_CONFIRM_TTL", &cfg.ConfirmTTL)
 	apply("AGENT_PWD_FILL_TTL", &cfg.FillTTL)
 	if cfg.HardTimeout < cfg.IdleTimeout {
 		cfg.HardTimeout = cfg.IdleTimeout
@@ -69,22 +67,42 @@ func ConfigFromEnv() Config {
 	return cfg
 }
 
-type Daemon struct {
-	cfg       Config
+// vaultState is everything that belongs to exactly one vault. Keeping these
+// per vault is what makes one daemon multi-vault safe: a secret, a fill handle
+// or a pending confirmation from one vault can never be seen through another.
+type vaultState struct {
+	name      string
+	dir       string
 	store     *store.Store
 	sess      *session.Session
 	redactor  *executor.Redactor
 	exec      *executor.Executor
 	auditPath string
-	pending   *pendingRegistry
 
-	mu          sync.RWMutex
+	auditOnce   sync.Once
+	auditMu     sync.RWMutex
 	auditBroken error
-	ln          net.Listener
-	ctx         context.Context
-	cancel      context.CancelFunc
-	stopOnce    sync.Once
-	dataDir     string
+}
+
+// vaultCtx binds one request to one vault. Handlers take this receiver so a
+// handler cannot reach vault state that the request did not address.
+type vaultCtx struct {
+	*Daemon
+	*vaultState
+}
+
+type Daemon struct {
+	cfg     Config
+	dataDir string
+
+	mu        sync.RWMutex
+	vaults    map[string]*vaultState
+	migrated  bool
+	layoutErr error
+	ln        net.Listener
+	ctx       context.Context
+	cancel    context.CancelFunc
+	stopOnce  sync.Once
 }
 
 func New(cfg Config) (*Daemon, error) {
@@ -92,26 +110,82 @@ func New(cfg Config) (*Daemon, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := &Daemon{
-		cfg:       cfg,
+	d := &Daemon{cfg: cfg, dataDir: dir, vaults: map[string]*vaultState{}}
+	// A single-vault data directory written by an older version is moved into
+	// vaults/default/ once, before anything opens a vault file.
+	d.migrated, d.layoutErr = store.EnsureLayout(dir)
+	d.ctx, d.cancel = context.WithCancel(context.Background())
+	return d, nil
+}
+
+// vault resolves (and lazily builds) the state of one vault. Nothing is created
+// on disk: a vault whose file does not exist behaves exactly like an
+// uninitialized one.
+func (d *Daemon) vault(name string) (*vaultState, error) {
+	if name == "" {
+		name = store.DefaultVault
+	}
+	dir, err := store.VaultDir(d.dataDir, name)
+	if err != nil {
+		return nil, err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if v, ok := d.vaults[name]; ok {
+		return v, nil
+	}
+	v := &vaultState{
+		name:      name,
+		dir:       dir,
 		store:     store.New(filepath.Join(dir, "vault.dat")),
 		redactor:  executor.NewRedactor(),
 		auditPath: filepath.Join(dir, "audit.log"),
-		dataDir:   dir,
 	}
-	d.exec = executor.New(d.redactor)
-	d.sess = session.New(session.Config{
-		IdleTimeout: cfg.IdleTimeout, HardTimeout: cfg.HardTimeout,
-		ConfirmTTL: cfg.ConfirmTTL, FillTTL: cfg.FillTTL,
+	v.exec = executor.New(v.redactor, dir)
+	v.sess = session.New(session.Config{
+		IdleTimeout: d.cfg.IdleTimeout, HardTimeout: d.cfg.HardTimeout,
+		FillTTL: d.cfg.FillTTL,
 	})
-	d.pending = newPendingRegistry(cfg.ConfirmTTL)
-	d.sess.OnLock(func() {
-		d.store.Lock()
-		d.redactor.Reset()
-		d.pending.cancelAll()
+	v.sess.OnLock(func() {
+		v.store.Lock()
+		v.redactor.Reset()
 	})
-	d.ctx, d.cancel = context.WithCancel(context.Background())
-	return d, nil
+	d.vaults[name] = v
+	return v, nil
+}
+
+// unlockedVaults returns the vaults that currently hold session keys.
+func (d *Daemon) unlockedVaults() []*vaultState {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	var out []*vaultState
+	for _, v := range d.vaults {
+		if v.sess.IsUnlocked() {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// checkAudit verifies a vault's hash chain the first time that vault is used,
+// so a daemon serving many vaults does not pay for all of them at startup.
+func (v *vaultState) checkAudit() error {
+	v.auditOnce.Do(func() {
+		var problem error
+		if !store.Exists(v.store.Path()) {
+			problem = errVaultMissing
+		} else if report, err := audit.Verify(v.auditPath); err != nil {
+			problem = err
+		} else if !report.OK {
+			problem = errors.New(report.Problem)
+		}
+		v.auditMu.Lock()
+		v.auditBroken = problem
+		v.auditMu.Unlock()
+	})
+	v.auditMu.RLock()
+	defer v.auditMu.RUnlock()
+	return v.auditBroken
 }
 
 // Run blocks serving IPC requests. The daemon is never started implicitly by
@@ -127,24 +201,12 @@ func (d *Daemon) Run(ctx context.Context) error {
 	d.mu.Lock()
 	d.ln = ln
 	d.mu.Unlock()
-	if !store.Exists(d.store.Path()) {
-		d.mu.Lock()
-		d.auditBroken = errVaultMissing
-		d.mu.Unlock()
-	} else if report, err := audit.Verify(d.auditPath); err != nil || !report.OK {
-		d.mu.Lock()
-		if err != nil {
-			d.auditBroken = err
-		} else {
-			d.auditBroken = errors.New(report.Problem)
-		}
-		d.mu.Unlock()
-	}
+	// Audit chains are verified per vault on first use (vaultState.checkAudit),
+	// so startup stays cheap no matter how many vaults exist.
 	go func() {
 		<-ctx.Done()
 		d.Stop()
 	}()
-	go d.pending.cleanup(d.ctx)
 	err = d.serve(ln)
 	d.Stop()
 	if errors.Is(err, net.ErrClosed) {
@@ -158,12 +220,18 @@ func (d *Daemon) Stop() {
 		d.cancel()
 		d.mu.RLock()
 		ln := d.ln
+		vaults := make([]*vaultState, 0, len(d.vaults))
+		for _, v := range d.vaults {
+			vaults = append(vaults, v)
+		}
 		d.mu.RUnlock()
 		if ln != nil {
 			_ = ln.Close()
 		}
-		d.sess.Lock()
-		d.pending.cancelAll()
+		// Stopping the daemon locks every vault it has open.
+		for _, v := range vaults {
+			v.sess.Lock()
+		}
 	})
 }
 
@@ -224,38 +292,87 @@ func sanitize(s string, limit int) string {
 }
 
 func (d *Daemon) dispatch(req protocol.Request) protocol.Response {
+	// vault.list spans every vault, so it is answered before one is resolved.
+	if req.Op == "vault.list" {
+		return d.listVaults()
+	}
+	v, err := d.vault(req.Vault)
+	if err != nil {
+		return protocol.Fail(protocol.CodeBadArgs, err.Error())
+	}
+	vc := &vaultCtx{Daemon: d, vaultState: v}
 	switch req.Op {
 	case "status", "unlock", "doctor", "audit.verify", "cred.restore":
-		return d.handlePublic(req)
+		return vc.handlePublic(req)
+	case "lock":
+		return vc.handleLock(req)
 	}
-	if _, _, err := d.sess.Keys(); err != nil {
-		return protocol.Fail(protocol.CodeLocked, "vault is locked; run agent-pwd unlock")
+	if _, _, err := v.sess.Keys(); err != nil {
+		return protocol.Fail(protocol.CodeLocked,
+			fmt.Sprintf("vault %q is locked; run agent-pwd unlock --vault %s", v.name, v.name))
 	}
 	switch req.Op {
-	case "lock", "auth.rotate-password", "cred.add", "cred.list", "cred.show", "cred.rm",
+	case "auth.rotate-password", "cred.add", "cred.list", "cred.show", "cred.rm",
 		"policy.add", "policy.list", "policy.rm", "audit.tail":
-		return d.handleAdmin(req)
+		return vc.handleAdmin(req)
 	case "action.ssh", "action.sql", "action.redis", "action.env", "fill.issue", "fill.apply", "fill.revoke":
-		return d.handleAction(req)
-	case "confirm.approve", "confirm.deny", "confirm.result", "confirm.info":
-		return d.handleConfirm(req)
+		return vc.handleAction(req)
 	default:
 		return protocol.Fail(protocol.CodeBadArgs, "unknown operation: "+req.Op)
 	}
 }
 
-func (d *Daemon) handlePublic(req protocol.Request) protocol.Response {
+// listVaults reports every vault directory plus the live state of the ones this
+// daemon has open. It needs no unlocked session: names are not secret.
+func (d *Daemon) listVaults() protocol.Response {
+	names, err := store.ListVaults(d.dataDir)
+	if err != nil {
+		return protocol.Fail(protocol.CodeInternal, err.Error())
+	}
+	seen := map[string]bool{}
+	for _, n := range names {
+		seen[n] = true
+	}
+	if !seen[store.DefaultVault] {
+		names = append([]string{store.DefaultVault}, names...)
+	}
+	sort.Strings(names)
+	vaults := make([]map[string]any, 0, len(names))
+	for _, name := range names {
+		path, err := store.VaultPath(d.dataDir, name)
+		if err != nil {
+			continue
+		}
+		entry := map[string]any{
+			"name": name, "initialized": store.Exists(path), "unlocked": false, "path": path,
+		}
+		d.mu.RLock()
+		v := d.vaults[name]
+		d.mu.RUnlock()
+		if v != nil {
+			unlocked, expires, _ := v.sess.Status()
+			entry["unlocked"] = unlocked
+			if !expires.IsZero() {
+				entry["expires_at"] = expires.UTC().Format(time.RFC3339)
+			}
+		}
+		vaults = append(vaults, entry)
+	}
+	return protocol.OK(map[string]any{"vaults": vaults, "data_dir": d.dataDir})
+}
+
+func (d *vaultCtx) handlePublic(req protocol.Request) protocol.Response {
 	switch req.Op {
 	case "status":
 		unlocked, expires, failures := d.sess.Status()
 		result := map[string]any{
 			"unlocked": unlocked, "version": Version, "data_dir": d.dataDir,
-			"vault": d.store.Path(), "failures": failures, "session_id": d.sess.StableID(),
-			"idle_timeout_seconds":    int(d.cfg.IdleTimeout.Seconds()),
-			"hard_timeout_seconds":    int(d.cfg.HardTimeout.Seconds()),
-			"confirm_timeout_seconds": int(d.cfg.ConfirmTTL.Seconds()),
-			"fill_ttl_seconds":        int(d.cfg.FillTTL.Seconds()),
-			"pending":                 d.pending.count(), "service": platformServiceStatus(),
+			"vault": d.name, "vault_path": d.store.Path(),
+			"failures": failures, "session_id": d.sess.StableID(),
+			"idle_timeout_seconds": int(d.cfg.IdleTimeout.Seconds()),
+			"hard_timeout_seconds": int(d.cfg.HardTimeout.Seconds()),
+			"fill_ttl_seconds":     int(d.cfg.FillTTL.Seconds()),
+			"service":              platformServiceStatus(),
 		}
 		if !expires.IsZero() {
 			result["expires_at"] = expires.UTC().Format(time.RFC3339)
@@ -270,12 +387,16 @@ func (d *Daemon) handlePublic(req protocol.Request) protocol.Response {
 				}
 			}
 		}
-		d.mu.RLock()
-		broken := d.auditBroken
-		d.mu.RUnlock()
+		broken := d.checkAudit()
 		result["audit_ok"] = broken == nil
 		if broken != nil {
 			result["audit_problem"] = broken.Error()
+		}
+		if d.migrated {
+			result["migrated_layout"] = true
+		}
+		if d.layoutErr != nil {
+			result["layout_problem"] = d.layoutErr.Error()
 		}
 		return protocol.OK(result)
 	case "unlock":
@@ -287,15 +408,14 @@ func (d *Daemon) handlePublic(req protocol.Request) protocol.Response {
 		if err != nil {
 			return protocol.Fail(protocol.CodeBadArgs, err.Error())
 		}
-		d.mu.RLock()
-		broken := d.auditBroken
-		d.mu.RUnlock()
+		broken := d.checkAudit()
+		// The vault may have been created after this daemon first looked.
 		if errors.Is(broken, errVaultMissing) && store.Exists(d.store.Path()) {
 			report, verr := audit.Verify(d.auditPath)
 			if verr == nil && report.OK {
-				d.mu.Lock()
+				d.auditMu.Lock()
 				d.auditBroken = nil
-				d.mu.Unlock()
+				d.auditMu.Unlock()
 				broken = nil
 			}
 		}

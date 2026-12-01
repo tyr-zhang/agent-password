@@ -103,7 +103,6 @@ type Credential struct {
 	ID        string    `json:"id"`
 	Kind      Kind      `json:"kind"`
 	Label     string    `json:"label"`
-	RiskLevel string    `json:"risk_level"` // normal | high
 	Tags      []string  `json:"tags,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -116,7 +115,6 @@ type PublicCredential struct {
 	ID        string    `json:"id"`
 	Kind      Kind      `json:"kind"`
 	Label     string    `json:"label"`
-	RiskLevel string    `json:"risk_level"`
 	Tags      []string  `json:"tags,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -124,18 +122,9 @@ type PublicCredential struct {
 
 func Public(c *Credential) PublicCredential {
 	return PublicCredential{
-		ID: c.ID, Kind: c.Kind, Label: c.Label, RiskLevel: c.RiskLevel,
+		ID: c.ID, Kind: c.Kind, Label: c.Label,
 		Tags: c.Tags, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
 	}
-}
-
-// Rule is an ordered policy rule. First match wins.
-type Rule struct {
-	ID        string `json:"id"`
-	CredPat   string `json:"cred_pattern"`
-	Action    string `json:"action"`
-	Condition string `json:"condition,omitempty"` // "", sql_readonly
-	Decision  string `json:"decision"`            // allow | confirm | deny
 }
 
 // Body is the plaintext vault body, encrypted as a single AES-GCM blob.
@@ -143,5 +132,4 @@ type Body struct {
 	Schema      int          `json:"schema"`
 	UpdatedAt   time.Time    `json:"updated_at"`
 	Credentials []Credential `json:"credentials"`
-	Policies    []Rule       `json:"policies"`
 }

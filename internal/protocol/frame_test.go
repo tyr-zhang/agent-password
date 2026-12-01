@@ -31,7 +31,7 @@ func TestFrameRejectsOversize(t *testing.T) {
 
 func TestExitCodes(t *testing.T) {
 	cases := map[string]int{
-		CodeOK: 0, CodePending: 10, CodeLocked: 20, CodeNoDaemon: 20,
+		CodeOK: 0, CodeLocked: 20, CodeNoDaemon: 20,
 		CodeDenied: 30, CodeNotFound: 40, CodeInternal: 1,
 	}
 	for code, want := range cases {
@@ -39,7 +39,10 @@ func TestExitCodes(t *testing.T) {
 			t.Errorf("ExitCode(%s)=%d want %d", code, got, want)
 		}
 	}
-	if strings.Contains(CodePending, " ") {
-		t.Fatal("code has whitespace")
+	for _, code := range []string{CodeOK, CodeLocked, CodeNoDaemon, CodeDenied, CodeNotFound,
+		CodeBadArgs, CodeExists, CodeCorrupt, CodeTimeout, CodeInternal} {
+		if strings.Contains(code, " ") {
+			t.Fatalf("code %q has whitespace", code)
+		}
 	}
 }

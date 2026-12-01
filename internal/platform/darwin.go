@@ -45,7 +45,7 @@ func (darwinPlatform) HardenProcess() error {
 }
 
 func (darwinPlatform) SecurityNote() string {
-	return "macOS: Touch ID confirmation via a bundled helper; same-user malware is outside the trust model."
+	return "macOS: the vault is unlocked with the master password; same-user malware is outside the trust model."
 }
 
 func (darwinPlatform) ServiceStatus() (string, error) {

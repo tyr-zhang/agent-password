@@ -35,7 +35,7 @@ func Call(op string, args map[string]any) (map[string]any, *CallError) {
 		name = os.Args[0]
 	}
 	req := protocol.Request{
-		Op: op, Args: args, Lang: string(currentLang),
+		Op: op, Vault: currentVault, Args: args, Lang: string(currentLang),
 		Client: protocol.ClientInfo{Name: platformDescribe(name), CWD: cwd},
 	}
 	payload, err := json.Marshal(req)

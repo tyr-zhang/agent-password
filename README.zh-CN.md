@@ -13,7 +13,7 @@
 传统密码管理器以“人方便读出密码”为第一目标；本项目恰好相反：AI 可以*使用*凭据完成任务，但无法读取凭据本身。
 
 - 五类凭据：`web`、`ssh`、`db`、`redis`、`envvar`。
-- 策略引擎：`allow` / `confirm` / `deny`；未知动作默认 `confirm`。
+- 一个 daemon 多个 vault：`--vault work`（默认 `default`），各自独立的主密码与审计链。
 - 哈希链审计日志，动作可追溯、凭据可即时吊销。
 - 单一 Go 二进制，`CGO_ENABLED=0`，支持 macOS / Windows / Linux。
 
@@ -68,14 +68,9 @@ agent-pwd fill --cred <label/id> --field password
 agent-pwd fill apply --handle <handle> -- ./browser-automation
 ```
 
-高风险动作以退出码 `10` 返回 `confirmation_id`，动作挂起直到人工批准：
+vault 一旦解锁，所有动作都会立即执行：没有审批环节，也没有策略引擎，所以不用的时候请 `agent-pwd lock` 锁上。
 
-```bash
-agent-pwd confirm approve <id>     # Touch ID / Windows Hello，失败降级主密码
-agent-pwd confirm result <id> --token <poll_token>
-```
-
-退出码：`0` 成功，`10` 待确认，`20` 未解锁或 daemon 未运行，`30` 策略拒绝，`40` 凭据不存在，`1` 其他错误。
+退出码：`0` 成功，`20` 未解锁或 daemon 未运行，`40` 凭据不存在，`1` 其他错误。
 
 ## AI 接入
 
@@ -83,9 +78,9 @@ agent-pwd confirm result <id> --token <poll_token>
 agent-pwd docs > ~/.claude/agent-pwd-contract.md
 ```
 
-把生成的契约嵌入 `CLAUDE.md` 或技能说明。契约包含能力边界、JSON schema、退出码和确认流程，并明确声明 AI 不能读取密码。
+把生成的契约嵌入 `CLAUDE.md` 或技能说明。契约包含能力边界、JSON schema 和退出码，并明确声明 AI 不能读取密码。
 
-仓库自带可直接使用的人工技能：[`skills/agent-pwd/SKILL.zh-CN.md`](skills/agent-pwd/SKILL.zh-CN.md)；完整操作手册见 [`docs/manual.zh-CN.md`](docs/manual.zh-CN.md)。每种场景的命令示例可直接复制粘贴，见 [`samples/README.zh-CN.md`](samples/README.zh-CN.md)：浏览器自动化、SSH、SQL、API、环境变量注入、fill、确认流程和运维。
+仓库自带可直接使用的人工技能：[`skills/agent-pwd/SKILL.zh-CN.md`](skills/agent-pwd/SKILL.zh-CN.md)；完整操作手册见 [`docs/manual.zh-CN.md`](docs/manual.zh-CN.md)。每种场景的命令示例可直接复制粘贴，见 [`samples/README.zh-CN.md`](samples/README.zh-CN.md)：浏览器自动化、SSH、SQL、Redis、环境变量注入、fill 和运维。
 
 ## 多语言
 
@@ -108,11 +103,11 @@ AGENT_PWD_LANG=zh-CN agent-pwd help
 
 `AGENT_PWD_HOME` 可覆盖目录。Vault、备份和审计日志都在此目录中；文件权限 0600、目录 0700（Windows 使用当前用户 ACL）。
 
-会话默认：空闲 8 小时、单次解锁硬上限一年（8760h）、确认 5 分钟、fill 句柄 60 秒。daemon 启动时可用 `AGENT_PWD_IDLE_TIMEOUT`、`AGENT_PWD_HARD_TIMEOUT`、`AGENT_PWD_CONFIRM_TTL`、`AGENT_PWD_FILL_TTL` 覆盖（Go duration 格式，如 `12h`）。`agent-pwd status` 显示实际生效值。
+会话默认：空闲 8 小时、单次解锁硬上限一年（8760h）、fill 句柄 60 秒。daemon 启动时可用 `AGENT_PWD_IDLE_TIMEOUT`、`AGENT_PWD_HARD_TIMEOUT`、`AGENT_PWD_FILL_TTL` 覆盖（Go duration 格式，如 `12h`）。`agent-pwd status` 显示实际生效值。
 
 ## 安全模型
 
-防住：上下文注入读取明文、静默执行高风险动作、vault 被拷贝后直接读取、审计被事后篡改。**明确不防**：以同一操作系统用户身份运行的恶意软件——它可以读取进程内存、替换二进制或访问本机 socket。操作系统账户才是真正的安全下限。二次确认是防误导，不是防入侵。
+防住：上下文注入读取明文、vault 被拷贝后直接读取、审计被事后篡改。**明确不防**：以同一操作系统用户身份运行的恶意软件——它可以读取进程内存、替换二进制或访问本机 socket；以及已解锁 vault 被要求做的任何事——没有审批环节之后，锁定就是唯一的控制手段。操作系统账户才是真正的安全下限。
 
 漏洞报告方式见 [SECURITY.zh-CN.md](SECURITY.zh-CN.md)，完整设计见[设计文档](docs/design/2026-11-26-personal-ai-credential-proxy-design.md)。
 

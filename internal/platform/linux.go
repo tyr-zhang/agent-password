@@ -53,7 +53,7 @@ func (linuxPlatform) HardenProcess() error {
 }
 
 func (linuxPlatform) SecurityNote() string {
-	return "Linux: no biometric confirmation (master password is required); PR_SET_DUMPABLE blocks core dumps but same-user ptrace remains possible."
+	return "Linux: the vault is unlocked with the master password; PR_SET_DUMPABLE blocks core dumps but same-user ptrace remains possible."
 }
 
 func (linuxPlatform) ServiceStatus() (string, error) {

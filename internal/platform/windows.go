@@ -95,7 +95,7 @@ func (windowsPlatform) HardenProcess() error {
 }
 
 func (windowsPlatform) SecurityNote() string {
-	return "Windows: pipe ACL restricted to the current user; Windows Hello is used when available, otherwise the master password is required."
+	return "Windows: pipe ACL restricted to the current user; the vault is unlocked with the master password."
 }
 
 func (windowsPlatform) ServiceStatus() (string, error) {

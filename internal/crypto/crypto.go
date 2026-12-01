@@ -5,12 +5,9 @@ package crypto
 import (
 	"crypto/aes"
 	"crypto/cipher"
-	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"fmt"
 
@@ -27,8 +24,8 @@ const (
 	headerPrefix  = 68
 	headerLen     = headerPrefix + NonceLen + 2 + WrappedDEKLen + NonceLen
 
-	DefaultTime       = 3
-	DefaultMemoryKiB  = 64 * 1024
+	DefaultTime        = 3
+	DefaultMemoryKiB   = 64 * 1024
 	DefaultParallelism = 4
 )
 
@@ -45,8 +42,8 @@ var (
 // KDFParams are stored in the vault header so that changing them never
 // requires a format change.
 type KDFParams struct {
-	Time       uint32
-	MemoryKiB  uint32
+	Time        uint32
+	MemoryKiB   uint32
 	Parallelism uint8
 }
 
@@ -58,14 +55,14 @@ func DefaultKDF() KDFParams {
 // Header is the plaintext, non-secret part of the vault file. Everything
 // mutable (the wrapped DEK and the body nonce) sits after Prefix.
 type Header struct {
-	Version     uint8
-	VaultID     [VaultIDLen]byte
-	KDF         KDFParams
-	Salt        [SaltLen]byte
-	DEKNonce    [NonceLen]byte
-	WrappedDEK  [WrappedDEKLen]byte
-	BodyNonce   [NonceLen]byte
-	Prefix      []byte
+	Version    uint8
+	VaultID    [VaultIDLen]byte
+	KDF        KDFParams
+	Salt       [SaltLen]byte
+	DEKNonce   [NonceLen]byte
+	WrappedDEK [WrappedDEKLen]byte
+	BodyNonce  [NonceLen]byte
+	Prefix     []byte
 }
 
 // Zero overwrites a byte slice before releasing it. Go cannot guarantee this
@@ -415,24 +412,4 @@ func passwordMatches(kek []byte, h *Header, dek []byte) bool {
 	ok := subtle.ConstantTimeCompare(plain, dek) == 1
 	Zero(plain)
 	return ok
-}
-
-const proofContext = "agent-pwd/confirm/v1"
-
-// Proof binds a confirmation id and nonce to the KEK derived from the master
-// password. The password itself never crosses the IPC boundary.
-func Proof(kek []byte, id, nonce string) string {
-	mac := hmac.New(sha256.New, kek)
-	mac.Write([]byte(proofContext))
-	mac.Write([]byte{0})
-	mac.Write([]byte(id))
-	mac.Write([]byte{0})
-	mac.Write([]byte(nonce))
-	return hex.EncodeToString(mac.Sum(nil))
-}
-
-// VerifyProof compares a proof in constant time.
-func VerifyProof(kek []byte, id, nonce, proof string) bool {
-	want := Proof(kek, id, nonce)
-	return subtle.ConstantTimeCompare([]byte(want), []byte(proof)) == 1
 }

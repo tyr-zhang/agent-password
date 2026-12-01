@@ -15,7 +15,6 @@ import (
 
 	"github.com/tyr-zhang/agent-password/internal/daemon"
 	"github.com/tyr-zhang/agent-password/internal/platform"
-	"github.com/tyr-zhang/agent-password/internal/policy"
 	"github.com/tyr-zhang/agent-password/internal/store"
 	"golang.org/x/term"
 )
@@ -44,9 +43,20 @@ func init() {
 		},
 	})
 	register(&Command{
-		Name: "lock", Group: "Management (human)", Syntax: "agent-pwd lock",
+		Name: "lock", Group: "Management (human)", Syntax: "agent-pwd lock [--all]",
 		Summary: "zeroize session keys and invalidate fill handles/pending actions",
-		Run:     simpleCall("lock"),
+		Flags:   []Flag{{Name: "all", Bool: true, Summary: "lock every unlocked vault, not just this one"}},
+		Doc:     []string{"Without --all only the addressed vault is locked (see --vault)."},
+		Run: func(c *Context) int {
+			result, e := Call("lock", map[string]any{"all": c.Bool("all")})
+			return emit(c, result, e)
+		},
+	})
+	register(&Command{
+		Name: "vault list", Group: "Management (human)", Syntax: "agent-pwd vault list",
+		Summary: "list vaults with their initialized and unlocked state",
+		Doc:     []string{"Every other command addresses one vault with --vault <name>; the default is `default`."},
+		Run:     simpleCall("vault.list"),
 	})
 	register(&Command{
 		Name: "status", Group: "Management (human)", Syntax: "agent-pwd status",
@@ -58,7 +68,6 @@ func init() {
 		Summary: "interactively add a credential; secret fields never enter shell history",
 		Flags: []Flag{
 			{Name: "secret", Summary: "optional JSON secret object (for automation only)"},
-			{Name: "risk", Summary: "normal or high (high forces confirmation)"},
 			{Name: "tags", Summary: "comma-separated tags"},
 			{Name: "port", Summary: "server port (optional; overrides secret.port)"},
 		},
@@ -97,35 +106,6 @@ func init() {
 			return emit(c, result, e)
 		},
 	})
-	register(&Command{
-		Name: "policy add", Group: "Management (human)", Syntax: "agent-pwd policy add --cred-pattern '<glob>' --action '<glob>' --decision allow|confirm|deny",
-		Summary: "insert a policy rule at the front (new rules have highest priority)",
-		Flags: []Flag{
-			{Name: "cred-pattern", Summary: `credential glob, e.g. "db:*"`},
-			{Name: "action", Summary: `action glob: ssh|sql|redis|fill|env|*`},
-			{Name: "decision", Summary: "allow, confirm or deny"},
-			{Name: "condition", Summary: "optional: sql_readonly"},
-			{Name: "id", Summary: "optional rule id"},
-		},
-		Run: func(c *Context) int {
-			if c.String("decision", "") == "" || !policy.ValidDecision(c.String("decision", "")) {
-				return c.Fail(1, c.T("decision must be allow, confirm or deny"))
-			}
-			result, e := Call("policy.add", map[string]any{
-				"cred_pattern": c.String("cred-pattern", ""), "action": c.String("action", ""),
-				"decision": c.String("decision", ""), "condition": c.String("condition", ""),
-				"id": c.String("id", ""),
-			})
-			return emit(c, result, e)
-		},
-	})
-	register(&Command{Name: "policy list", Group: "Management (human)", Syntax: "agent-pwd policy list",
-		Summary: "list rules in priority order", Run: simpleCall("policy.list")})
-	register(&Command{Name: "policy rm", Group: "Management (human)", Syntax: "agent-pwd policy rm <id>",
-		Summary: "remove a rule by id", Run: func(c *Context) int {
-			result, e := Call("policy.rm", map[string]any{"id": c.Arg(0)})
-			return emit(c, result, e)
-		}})
 	register(&Command{Name: "audit tail", Group: "Management (human)", Syntax: "agent-pwd audit tail [--n 50]",
 		Summary: "show the latest audit records (no secret material)",
 		Flags:   []Flag{{Name: "n", Summary: "number of records", Default: "50"}},
@@ -217,14 +197,25 @@ func cmdInit(c *Context) int {
 	if err != nil {
 		return c.Fail(1, err.Error())
 	}
-	s := store.New(filepath.Join(dir, "vault.dat"))
+	// Move a legacy single-vault directory before resolving any vault path.
+	if _, err := store.EnsureLayout(dir); err != nil {
+		return c.Fail(1, err.Error())
+	}
+	vaultDir, err := store.VaultDir(dir, currentVault)
+	if err != nil {
+		return c.Fail(1, err.Error())
+	}
+	if err := os.MkdirAll(vaultDir, 0o700); err != nil {
+		return c.Fail(1, err.Error())
+	}
+	s := store.New(filepath.Join(vaultDir, "vault.dat"))
 	body := &store.Body{Schema: 1, UpdatedAt: time.Now().UTC(),
-		Credentials: []store.Credential{}, Policies: policy.DefaultRules()}
+		Credentials: []store.Credential{}}
 	if err := s.Create(pass, body); err != nil {
 		return c.Fail(1, err.Error())
 	}
-	return c.PrintJSON(map[string]any{"status": "initialized", "vault": s.Path(),
-		"policies": len(body.Policies), "next": c.T("start the daemon, then agent-pwd unlock")})
+	return c.PrintJSON(map[string]any{"status": "initialized", "vault": currentVault,
+		"vault_path": s.Path(), "next": c.T("start the daemon, then agent-pwd unlock")})
 }
 
 func cmdRotatePassword(c *Context) int {
@@ -298,7 +289,7 @@ func cmdCredAdd(c *Context) int {
 	}
 	result, e := Call("cred.add", map[string]any{
 		"kind": kind, "label": label, "secret": secret,
-		"risk_level": c.String("risk", "normal"), "tags": c.Strings("tags"),
+		"tags": c.Strings("tags"),
 	})
 	return emit(c, result, e)
 }

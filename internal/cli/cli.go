@@ -7,11 +7,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/tyr-zhang/agent-password/internal/i18n"
+	"github.com/tyr-zhang/agent-password/internal/store"
 )
 
 type Flag struct {
@@ -127,13 +129,23 @@ func (c *Context) Warn(v ...any) {
 
 func (c *Context) isJSON() bool { return !c.Bool("human") }
 
-// currentLang is process-scoped: Execute handles exactly one CLI command, and
-// Call() attaches the language to every daemon request without changing the
-// many call sites.
-var currentLang = i18n.EN
+// currentLang and currentVault are process-scoped: Execute handles exactly one
+// CLI command, and Call() attaches both to every daemon request without
+// changing the many call sites.
+var (
+	currentLang  = i18n.EN
+	currentVault = store.DefaultVault
+)
 
-func resolveLanguage(args []string) (i18n.Lang, []string) {
+// resolveGlobals strips the global flags that may appear anywhere on the line,
+// before a command is matched. Everything after `--` belongs to the child
+// command and is left untouched.
+func resolveGlobals(args []string) (i18n.Lang, string, []string) {
 	lang := i18n.Detect("")
+	vault := os.Getenv("AGENT_PWD_VAULT")
+	if vault == "" {
+		vault = store.DefaultVault
+	}
 	out := make([]string, 0, len(args))
 	for i := 0; i < len(args); i++ {
 		tok := args[i]
@@ -141,23 +153,31 @@ func resolveLanguage(args []string) (i18n.Lang, []string) {
 			out = append(out, args[i:]...)
 			break
 		}
-		if tok == "--lang" && i+1 < len(args) {
+		switch {
+		case tok == "--lang" && i+1 < len(args):
 			lang = i18n.ParseLang(args[i+1])
 			i++
 			continue
-		}
-		if strings.HasPrefix(tok, "--lang=") {
+		case strings.HasPrefix(tok, "--lang="):
 			lang = i18n.ParseLang(strings.TrimPrefix(tok, "--lang="))
+			continue
+		case tok == "--vault" && i+1 < len(args):
+			vault = args[i+1]
+			i++
+			continue
+		case strings.HasPrefix(tok, "--vault="):
+			vault = strings.TrimPrefix(tok, "--vault=")
 			continue
 		}
 		out = append(out, tok)
 	}
-	return lang, out
+	return lang, vault, out
 }
 
 func Execute(args []string, stdout, stderr io.Writer) int {
-	lang, args := resolveLanguage(args)
+	lang, vault, args := resolveGlobals(args)
 	currentLang = lang
+	currentVault = vault
 	cmd, rest, err := matchCommand(args, lang)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -212,6 +232,7 @@ func matchCommand(args []string, lang i18n.Lang) (*Command, []string, error) {
 
 var globalFlags = []Flag{
 	{Name: "lang", Summary: "output language: en or zh-CN (also AGENT_PWD_LANG)"},
+	{Name: "vault", Summary: "vault to address; defaults to `default` (also AGENT_PWD_VAULT)"},
 	{Name: "json", Bool: true, Summary: "emit machine-readable JSON (default)"},
 	{Name: "human", Bool: true, Summary: "emit compact human-readable output"},
 	{Name: "help", Bool: true, Summary: "show command help"},
