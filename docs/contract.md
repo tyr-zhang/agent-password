@@ -10,17 +10,17 @@ All action commands emit JSON by default. Secrets never appear in output.
 
 ### Actions (AI)
 
-- `agent-pwd api call --cred <label|id> --method GET --path /v1/x` — make an HTTP request with the stored token injected by the daemon
-  flags: --cred --method --path --body --header --allow-redirect
-- `agent-pwd env run --cred <label|id> -- <command...>` — inject an envvar credential into a child process and return redacted output
+- `agent-pwd env run --cred <label/id> -- <command...>` — inject an envvar credential's variables into a child process and return redacted output
   flags: --cred
-- `agent-pwd fill --cred <label|id> --field password|totp|username|token` — issue a one-shot, expiring handle; never returns the secret itself
+- `agent-pwd fill --cred <label/id> --field password|totp|username|<VAR>` — issue a one-shot, expiring handle; never returns the secret itself
   flags: --cred --field
 - `agent-pwd fill apply --handle <h> -- <command...>` — consume a fill handle and inject the value into a child process via stdin/env
-  flags: --handle
-- `agent-pwd sql query --cred <label|id> -- "<SQL>" [--arg v]...` — execute SQL (mysql/postgres) or a read-only redis command
+  flags: --handle --no-env
+- `agent-pwd redis cmd --cred <label/id> -- "GET key" [--arg v]...` — run a read-only redis command on a redis credential
   flags: --cred --arg
-- `agent-pwd ssh exec --cred <label|id> -- <command...>` — run a command over SSH using the stored credential, return redacted stdout
+- `agent-pwd sql query --cred <label/id> -- "<SQL>" [--arg v]...` — execute SQL on a db credential (mysql/postgres)
+  flags: --cred --arg
+- `agent-pwd ssh exec --cred <label/id> -- <command...>` — run a command over SSH using the stored credential, return redacted stdout
   flags: --cred --insecure-host-key
 
 ### Confirmation
@@ -36,13 +36,13 @@ All action commands emit JSON by default. Secrets never appear in output.
 - `agent-pwd audit tail [--n 50]` — show the latest audit records (no secret material)
   flags: --n
 - `agent-pwd audit verify` — verify the full audit hash chain
-- `agent-pwd cred add <web|apikey|server|envvar> <label>` — interactively add a credential; secret fields never enter shell history
+- `agent-pwd cred add <web|ssh|db|redis|envvar> <label>` — interactively add a credential; secret fields never enter shell history
   flags: --secret --risk --tags --port
 - `agent-pwd cred list` — list credential metadata
 - `agent-pwd cred restore --from <backup>` — restore a vault backup after explicit human verification
   flags: --from
-- `agent-pwd cred rm <label|id>` — delete a credential
-- `agent-pwd cred show <label|id>` — show metadata only; there is no path that prints a secret
+- `agent-pwd cred rm <label/id>` — delete a credential
+- `agent-pwd cred show <label/id>` — show metadata only; there is no path that prints a secret
 - `agent-pwd docs [--format md|json]` — print the AI integration contract generated from this command registry
   flags: --format
 - `agent-pwd doctor` — check permissions, backups, audit chain, daemon and platform hardening
@@ -68,7 +68,7 @@ agent-pwd is a credential proxy: you can USE credentials but you cannot READ the
 Never try to print, dump, guess or exfiltrate a plaintext secret. There is no `cred show --secret`, no HTTP API, no MCP server and no command that returns a stored value.
 
 ### What you can do
-- Run SSH commands, SQL queries, API calls, and child processes with an injected environment variable.
+- Run SSH commands, SQL queries, read-only Redis commands, and child processes with injected environment variables.
 - Request a one-time `fill` handle for a trusted child process; the handle is useless to a human reader.
 - Ask for confirmation when a high-risk action is required.
 - Use credential labels with `--cred`; IDs are accepted for compatibility, and labels are matched first.
@@ -97,8 +97,8 @@ The CLI prints the result object directly, e.g. {"status": "unlocked", ...}. Fai
 Pending actions live only in daemon memory: a daemon restart cancels them.
 
 ### Safety notes
-- You may cause side effects through the commands you are allowed to execute (e.g. SQL writes or HTTP POSTs);
-  the policy layer requires confirmation but cannot judge intent. Never treat these tools as permission to
-  perform unrelated destructive actions.
+- You may cause side effects through the commands you are allowed to execute (e.g. SQL writes or a child
+  process you start); the policy layer requires confirmation but cannot judge intent. Never treat these
+  tools as permission to perform unrelated destructive actions.
 - All actions are appended to a hash-chained audit log. Credentials can be removed or rotated immediately.
 

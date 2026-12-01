@@ -1,6 +1,6 @@
 ---
 name: agent-pwd
-description: Use the agent-pwd CLI to run actions with stored credentials (SSH, SQL, HTTP APIs, environment injection, web form filling) without ever reading plaintext secrets. Trigger when a task needs a password, API token, SSH key, or env secret that is stored in agent-pwd, or when the user asks to log in to a site, query a database, or call an authenticated API through the proxy.
+description: Use the agent-pwd CLI to run actions with stored credentials (SSH, SQL, Redis, environment injection, web form filling) without ever reading plaintext secrets. Trigger when a task needs a password, API token, SSH key, or env secret that is stored in agent-pwd, or when the user asks to log in to a site, query a database, or run a command that needs a stored secret.
 ---
 
 # agent-pwd skill
@@ -24,7 +24,7 @@ Before acting, read the machine-readable contract with `agent-pwd docs --format 
 ```bash
 agent-pwd status                  # is the daemon running and unlocked?
 agent-pwd cred list               # metadata only — find the label
-agent-pwd <action> --cred <label|id> ...
+agent-pwd <action> --cred <label/id> ...
 ```
 
 All action commands emit JSON by default. A successful result is printed directly; failures print `{"ok":false,"error":{"code":N,"message":"..."}}`.
@@ -48,15 +48,15 @@ agent-pwd ssh exec --cred prod-db -- 'uptime'
 agent-pwd sql query --cred prod-mysql -- 'SELECT id, email FROM users LIMIT 10'
 agent-pwd sql query --cred prod-mysql -- 'SELECT * FROM users WHERE id = ?' --arg 42
 
-# HTTP API: token is injected by the daemon, never by the caller
-agent-pwd api call --cred github --method GET --path /user
-agent-pwd api call --cred github --method POST --path /repos/x/y/issues --body '{"title":"bug"}'
+# Redis: its own action and its own credential kind, read-only allowlist
+agent-pwd redis cmd --cred cache -- 'GET session:42'
 
-# Environment variable injected into a child process
+# Environment variables injected into a child process (all variables on the credential)
 agent-pwd env run --cred deploy-token -- ./deploy.sh
 
-# Redis: read-only command allowlist
-agent-pwd sql query --cred cache -- 'GET session:42'
+# No HTTP action exists: store an API token in an envvar credential and give it
+# to curl (or any client) through env run, or a fill handle for a trusted script.
+agent-pwd env run --cred openai-token -- ./call-api.sh
 ```
 
 `--insecure-host-key` disables SSH host-key verification; use it only for tests and tell the user when you do.
@@ -67,12 +67,18 @@ Never ask for a password. Request a one-shot handle and pass it to a trusted aut
 
 ```bash
 agent-pwd fill --cred github --field password
-# -> {"handle":"...","field":"password","expires_at":"...","note":"..."}
+# -> {"handle":"...","field":"password","fields":["password"],"expires_at":"...","note":"..."}
 
+agent-pwd fill apply --handle <handle> -- python3 login.py alice@example.com
+
+# password and the current TOTP code in one child process
+agent-pwd fill --cred github --field password --field totp
 agent-pwd fill apply --handle <handle> -- python3 login.py alice@example.com
 ```
 
-`fill apply` injects the value into the child process through `AGENT_PWD_FILL` and stdin. The script owns the browser interaction; `agent-pwd` only supplies the secret and redacts all child output. Handles expire in 60 seconds and are single-use. For 2FA, request `--field totp` and apply it the same way.
+`fill apply` injects the value into the child process through `AGENT_PWD_FILL` and stdin. The script owns the browser interaction; `agent-pwd` only supplies the secret and redacts all child output. Handles expire in 60 seconds and are single-use, so issue a new one for every run.
+
+Repeat `--field` to carry several values in one handle: the child then reads `AGENT_PWD_FILL_<NAME>` per field (`AGENT_PWD_FILL_PASSWORD`, `AGENT_PWD_FILL_TOTP`) and gets one line of JSON on stdin. Add `--no-env` to `fill apply` when the child can read stdin instead — no environment variable is set then.
 
 ## Confirmation workflow
 

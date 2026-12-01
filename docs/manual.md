@@ -35,7 +35,7 @@ Key concepts:
 
 - **CLI only.** An agent cannot open a socket directly; it runs commands. Action commands print JSON by default (`--human` for compact text). The daemon IPC envelope is never exposed to callers.
 - **Labels are primary.** `cred add <kind> <label>` with an existing label overwrites that credential: the ID and `created_at` are preserved, `updated_at` and all secret/policy-relevant fields are replaced, and older duplicate labels are removed. `--cred`, `cred show`, and `cred rm` accept either the label or the ID.
-- **Actions, not values.** There is no `cred show --secret`, no HTTP API, and no command that returns a stored value. The daemon injects secrets into SSH connections, SQL clients, HTTP requests, child processes, and one-shot fill handles.
+- **Actions, not values.** There is no `cred show --secret`, no HTTP API, and no command that returns a stored value. The daemon injects secrets into SSH connections, SQL clients, Redis connections, child processes, and one-shot fill handles.
 - **Policy first.** Every action is classified by the first matching policy rule; unknown combinations fall through to `confirm`. A credential marked `risk: high` downgrades an `allow` to `confirm`; an explicit `deny` always wins.
 - **Everything is audited.** Started, approved, denied, timeout, completed, and denied-by-policy outcomes are appended to a hash-chained log that `audit verify` can check for edits, gaps, and reordering.
 
@@ -154,12 +154,13 @@ Wrong-password backoff:
 
 ## 4. Credential management
 
-`agent-pwd cred add <web|apikey|server|envvar> <label>` is interactive by default: fields are read from the terminal/stdin and hidden fields are not echoed, keeping them out of shell history.
+`agent-pwd cred add <web|ssh|db|redis|envvar> <label>` is interactive by default: fields are read from the terminal/stdin and hidden fields are not echoed, keeping them out of shell history.
 
 ```bash
 agent-pwd cred add web github
-agent-pwd cred add apikey openai
-agent-pwd cred add server prod-mysql
+agent-pwd cred add ssh bastion
+agent-pwd cred add db prod-mysql
+agent-pwd cred add redis cache
 agent-pwd cred add envvar deploy-token
 ```
 
@@ -168,31 +169,30 @@ Interactive field order by kind:
 | Kind | Prompted fields | Hidden fields |
 |---|---|---|
 | `web` | `username`, `password`, `totp_seed (optional)`, `url (optional)` | `password` |
-| `apikey` | `base_url`, `header_name (default Authorization)`, `token` | `token` |
-| `server` | `protocol (ssh/mysql/postgres/redis)`, `host`, `port (optional)`, `server_user`, `password (or leave empty for key)`, `private_key (optional)`, `key_path (optional)`, `passphrase (optional)`, `database (optional)` | `password`, `private_key`, `passphrase` |
-| `envvar` | `key`, `value` | `value` |
+| `ssh` | `host`, `port (optional)`, `server_user`, `password (or leave empty for key)`, `private_key (optional)`, `key_path (optional)`, `passphrase (optional)` | `password`, `private_key`, `passphrase` |
+| `db` | `protocol (mysql/postgres)`, `host`, `port (optional)`, `server_user`, `password`, `database (optional)` | `password` |
+| `redis` | `host`, `port (optional)`, `password (optional)` | `password` |
+| `envvar` | `key (empty to finish)` + `value`, repeated until you enter an empty key | `value` |
 
 For automation use `--secret` with a JSON object. All fields are optional at the JSON level but each kind has required fields enforced by the daemon:
 
 | JSON field | Type | Kind | Required | Meaning |
 |---|---|---|---|---|
 | `username` | string | `web` | yes | Login name |
-| `password` | string | `web`, `server` | `web` yes | Web password; for `server`, one of password/private key/key path is required |
+| `password` | string | `web`, `ssh`, `db`, `redis` | `web`/`db` yes | For `ssh`, one of password/private key/key path is required; optional for `redis` |
 | `totp_seed` | string | `web` | no | Base32 TOTP seed used by `fill --field totp` |
 | `url` | string | `web` | no | Optional site URL |
-| `base_url` | string | `apikey` | yes | Scheme + host prefix for `--path`, e.g. `https://api.example.com` |
-| `header_name` | string | `apikey` | no | Auth header name; defaults to `Authorization` |
-| `token` | string | `apikey` | yes | Value injected into the auth header by the daemon |
-| `protocol` | string | `server` | yes | `ssh`, `mysql`, `postgres`/`postgresql`, or `redis` |
-| `host` | string | `server` | yes | Hostname or IP |
-| `port` | number | `server` | no | TCP port; defaults are 22 (ssh), 3306 (mysql), 5432 (postgres), 6379 (redis) |
-| `server_user` | string | `server` | yes | SSH/database user |
-| `private_key` | string | `server` | no | PEM private key contents |
-| `key_path` | string | `server` | no | Path to a private key file, read by the daemon |
-| `passphrase` | string | `server` | no | Passphrase for an encrypted private key |
-| `database` | string | `server` | no | Database name for SQL protocols |
-| `key` | string | `envvar` | yes | Environment variable name |
-| `value` | string | `envvar` | yes | Environment variable value |
+| `protocol` | string | `db` | yes | `mysql`, or `postgres`/`postgresql` |
+| `host` | string | `ssh`, `db`, `redis` | yes | Hostname or IP |
+| `port` | number | `ssh`, `db`, `redis` | no | TCP port; defaults are 22 (ssh), 3306 (mysql), 5432 (postgres), 6379 (redis) |
+| `server_user` | string | `ssh`, `db` | yes | SSH or database user |
+| `private_key` | string | `ssh` | no | PEM private key contents |
+| `key_path` | string | `ssh` | no | Path to a private key file, read by the daemon |
+| `passphrase` | string | `ssh` | no | Passphrase for an encrypted private key |
+| `database` | string | `db` | no | Database name |
+| `key` | string | `envvar` | legacy | Single environment variable name (one pair per credential) |
+| `value` | string | `envvar` | legacy | Value for `key` |
+| `vars` | object | `envvar` | yes | Map of environment variable names to values, e.g. `{"DEPLOY_TOKEN":"…","REGISTRY_USER":"…"}`; wins over `key`/`value` on a name collision. One of `vars` or `key`/`value` is required |
 
 Other `cred add` flags: `--risk normal|high` (defaults to `normal`; `high` forces confirmation for every action), `--tags a,b,c` (comma-separated), and `--port N`. `--port` is only a compatibility alias: it overrides `secret.port`, whether the port came from `--secret` or the interactive prompt. Always put the canonical `port` field inside `--secret` for automation.
 
@@ -206,28 +206,33 @@ agent-pwd cred add web github --tags work,2fa --risk high
 agent-pwd cred add web github \
   --secret '{"username":"alice@example.com","password":"<password>","totp_seed":"JBSWY3DPEHPK3PXP","url":"https://github.com"}'
 
-# apikey: interactive
-agent-pwd cred add apikey openai
+# db: interactive (port is prompted like other fields)
+agent-pwd cred add db prod-mysql
 
-# apikey: automation (header_name defaults to Authorization)
-agent-pwd cred add apikey openai \
-  --secret '{"base_url":"https://api.openai.com","header_name":"Authorization","token":"<token>"}'
-
-# server: interactive (port is prompted like other fields)
-agent-pwd cred add server prod-mysql
-
-# server: automation — include port in the JSON secret
-agent-pwd cred add server prod-mysql \
+# db: automation — include port in the JSON secret
+agent-pwd cred add db prod-mysql \
   --secret '{"protocol":"mysql","host":"127.0.0.1","port":3306,"server_user":"app","password":"<password>","database":"appdb"}'
 
-# server: SSH key authentication
-agent-pwd cred add server bastion \
-  --secret '{"protocol":"ssh","host":"bastion.example.com","port":22,"server_user":"ops","key_path":"/Users/me/.ssh/id_ed25519","passphrase":"<passphrase>"}'
+# ssh: password authentication
+agent-pwd cred add ssh bastion \
+  --secret '{"host":"bastion.example.com","port":22,"server_user":"ops","password":"<password>"}'
 
-# envvar: interactive
+# ssh: key authentication
+agent-pwd cred add ssh bastion \
+  --secret '{"host":"bastion.example.com","port":22,"server_user":"ops","key_path":"/Users/me/.ssh/id_ed25519","passphrase":"<passphrase>"}'
+
+# redis: the password is optional
+agent-pwd cred add redis cache \
+  --secret '{"host":"127.0.0.1","port":6379,"password":"<password>"}'
+
+# envvar: interactive — prompts key/value pairs until you enter an empty key
 agent-pwd cred add envvar deploy-token
 
-# envvar: automation
+# envvar: automation — any number of variables in one credential
+agent-pwd cred add envvar deploy-token \
+  --secret '{"vars":{"DEPLOY_TOKEN":"<value>","REGISTRY_USER":"<value>"}}'
+
+# envvar: the legacy single-pair form still works
 agent-pwd cred add envvar deploy-token \
   --secret '{"key":"DEPLOY_TOKEN","value":"<value>"}'
 ```
@@ -264,53 +269,51 @@ agent-pwd unlock
 
 ## 5. Policy engine
 
-Policy rules are stored inside the encrypted vault and evaluated top to bottom; the first rule matching the credential pattern, action, and condition wins. If nothing matches, the decision is `confirm` (never silently `allow` and never a hard `deny` that would make a new credential unusable). Patterns are Go `path.Match` globs matched against `<kind>:<id>` — for example `server:cred_ab12...`, not the label.
+Policy rules are stored inside the encrypted vault and evaluated top to bottom; the first rule matching the credential pattern, action, and condition wins. If nothing matches, the decision is `confirm` (never silently `allow` and never a hard `deny` that would make a new credential unusable). Patterns are Go `path.Match` globs matched against `<kind>:<id>` — for example `ssh:cred_ab12...`, not the label.
 
 Default rules installed by `init`, in priority order:
 
 | # | Rule ID | `cred_pattern` | `action` | `condition` | Decision |
 |---|---|---|---|---|---|
-| 1 | `default-ssh` | `server:*` | `ssh` | — | `allow` |
-| 2 | `default-sql-read` | `server:*` | `sql` | `sql_readonly` | `allow` |
-| 3 | `default-api-read` | `apikey:*` | `api` | `http_readonly` | `allow` |
+| 1 | `default-ssh` | `ssh:*` | `ssh` | — | `allow` |
+| 2 | `default-sql-read` | `db:*` | `sql` | `sql_readonly` | `allow` |
+| 3 | `default-redis-read` | `redis:*` | `redis` | — | `allow` |
 | 4 | `default-fill` | `*` | `fill` | — | `allow` |
 | 5 | `default-env` | `*` | `env` | — | `allow` |
 | 6 | `default-sql-write` | `*` | `sql` | — | `confirm` |
-| 7 | `default-api-write` | `*` | `api` | — | `confirm` |
-| 8 | `default-fallback` | `*` | `*` | — | `confirm` |
+| 7 | `default-fallback` | `*` | `*` | — | `confirm` |
 
 Conditions:
 
 - `sql_readonly`: the query starts (after comment stripping and trimming) with `SELECT`, `SHOW`, `DESCRIBE`, `DESC`, or `EXPLAIN`, and contains no second statement. A single trailing `;` is tolerated; `WITH` is treated as a write and needs confirmation.
-- `http_readonly`: the HTTP method is `GET` or `HEAD`. Every other method falls through to the write rule and needs confirmation.
-- No condition means the rule applies to all matching actions.
+- No condition means the rule applies to all matching actions. `default-redis-read` needs none because the Redis executor accepts only its read-only command allowlist.
 
 New rules are inserted at the **front**, so the newest rule has the highest priority:
 
 ```bash
-agent-pwd policy add --cred-pattern 'server:*' --action ssh --decision deny
-agent-pwd policy add --cred-pattern 'apikey:*' --action api --condition http_readonly --decision allow
-agent-pwd policy add --cred-pattern 'server:cred_ab12cd34ef567890' --action sql --condition sql_readonly --decision allow --id allow-one-sql
-agent-pwd policy add --cred-pattern 'apikey:*' --action '*' --decision confirm
+agent-pwd policy add --cred-pattern 'ssh:*' --action ssh --decision deny
+agent-pwd policy add --cred-pattern 'redis:*' --action redis --decision confirm
+agent-pwd policy add --cred-pattern 'db:cred_ab12cd34ef567890' --action sql --condition sql_readonly --decision allow --id allow-one-sql
+agent-pwd policy add --cred-pattern 'db:*' --action '*' --decision confirm
 agent-pwd policy list
 agent-pwd policy rm allow-one-sql
 ```
 
 Notes:
 
-- `--decision` must be `allow`, `confirm`, or `deny`; `--condition` must be empty, `sql_readonly`, or `http_readonly`.
+- `--decision` must be `allow`, `confirm`, or `deny`; `--condition` must be empty or `sql_readonly`.
 - `--id` is optional; the daemon generates `rule_...` if omitted and rejects a duplicate ID. `policy rm <id>` uses that rule ID, not a credential ID.
 - Priority is list order: `policy list` shows rules in the exact order evaluated. A broad `deny` placed above a narrow `allow` stops evaluation immediately.
 - A credential with `--risk high` downgrades a matched `allow` to `confirm`. A matched `deny` wins outright; it is never downgraded or overridden by a later rule.
-- The `action` value is one of `ssh`, `sql`, `api`, `fill`, `env`, or `*`. Denied actions are still recorded in the audit log with outcome `denied`.
+- The `action` value is one of `ssh`, `sql`, `redis`, `fill`, `env`, or `*`. Denied actions are still recorded in the audit log with outcome `denied`.
 
 ## 6. Actions
 
-All action commands take `--cred <label|id>`, print JSON by default, and return redacted results. Use `--` to separate CLI options from the remote command or SQL text. Actions have a 30-second execution timeout; output is capped at 1 MiB (`truncated: true` when cut), and SQL results are capped at 1000 rows.
+All action commands take `--cred <label/id>`, print JSON by default, and return redacted results. Use `--` to separate CLI options from the remote command or SQL text. Actions have a 30-second execution timeout; output is capped at 1 MiB (`truncated: true` when cut), and SQL results are capped at 1000 rows. Before running any example below, create the credential it references with `agent-pwd cred add <type> <label>` (secret fields are prompted; see section 4).
 
 ### SSH execution
 
-`agent-pwd ssh exec --cred <label|id> -- <command...>` requires a `server` credential with `protocol=ssh`, a password and/or key, and by default a `known_hosts` file in the data directory. The default port is 22. Password, private key, and passphrase never appear in the result.
+`agent-pwd ssh exec --cred <label/id> -- <command...>` requires an `ssh` credential with a password and/or key, and by default a `known_hosts` file in the data directory. The default port is 22. Password, private key, and passphrase never appear in the result.
 
 ```bash
 agent-pwd ssh exec --cred bastion -- 'uptime'
@@ -320,9 +323,9 @@ agent-pwd ssh exec --cred bastion --insecure-host-key -- 'uname -a'   # tests on
 
 Host keys: strict `known_hosts` verification is the default. If the file does not exist, the action fails with a message giving its path; add the host key to `<data-dir>/known_hosts` first. `--insecure-host-key` disables verification entirely and permits man-in-the-middle attacks — use it only for tests and disclose when you do. The result contains `output`, `exit_code`, and `truncated`.
 
-### SQL: MySQL, PostgreSQL, Redis
+### SQL: MySQL and PostgreSQL
 
-`agent-pwd sql query --cred <label|id> -- "<SQL>" [--arg v]...` works with `server` credentials using `mysql`, `postgres`, or `redis`. `--arg` binds values as query parameters (repeat the flag for multiple values) instead of interpolating them into SQL text.
+`agent-pwd sql query --cred <label/id> -- "<SQL>" [--arg v]...` works with `db` credentials whose `protocol` is `mysql` or `postgres`. `--arg` binds values as query parameters (repeat the flag for multiple values) instead of interpolating them into SQL text. Redis has its own command; see below.
 
 ```bash
 # MySQL: default read allowed by default-sql-read
@@ -336,48 +339,42 @@ agent-pwd sql query --cred prod-mysql -- 'SELECT id FROM users WHERE team = ? AN
 
 # Writes match default-sql-write and return exit code 10 for confirmation
 agent-pwd sql query --cred prod-mysql -- 'UPDATE users SET active = 0 WHERE id = 42'
-
-# Redis uses the same command with a read-only allowlist
-agent-pwd sql query --cred cache -- 'GET session:42'
-agent-pwd sql query --cred cache -- 'HGETALL user:42'
 ```
 
 Rules for the read path:
 
-- `SELECT`, `SHOW`, `DESCRIBE`, `DESC`, and `EXPLAIN` are auto-allowed for `server:*`; other leading verbs, including `WITH`, require confirmation.
+- `SELECT`, `SHOW`, `DESCRIBE`, `DESC`, and `EXPLAIN` are auto-allowed for `db:*`; other leading verbs, including `WITH`, require confirmation.
 - Multi-statement input is rejected as read-only: a single trailing semicolon is fine, a second `;` is not. Comments are stripped before classification, so comment tricks cannot fake a read. MySQL connections also set `multiStatements=false`.
-- Redis supports only the read-only commands `GET`, `MGET`, `HGET`, `HGETALL`, `HMGET`, `LRANGE`, `LLEN`, `SMEMBERS`, `SISMEMBER`, `ZRANGE`, `ZSCORE`, `TTL`, `PTTL`, `EXISTS`, `TYPE`, `INFO`, and `DBSIZE`. A stored password is sent as `AUTH` automatically; the default port is 6379. Writes are rejected by the executor even if policy rules are loosened.
 - PostgreSQL uses TLS with `sslmode=require`; its default port is 5432.
 
-### HTTP API calls
+### Redis
 
-`agent-pwd api call --cred <label|id> --method GET --path /v1/x` requires an `apikey` credential. The daemon injects `token` into the configured `header_name` (default `Authorization`); the caller never handles the token. The default method is `GET`.
+`agent-pwd redis cmd --cred <label/id> -- "GET key" [--arg v]...` requires a `redis` credential. `--arg` appends extra command arguments, so values never have to be concatenated into the command text.
 
 ```bash
-agent-pwd api call --cred github --method GET --path /user
-agent-pwd api call --cred github --method HEAD --path /v1/status
-agent-pwd api call --cred openai --method POST --path /v1/chat/completions \
-  --header 'Content-Type: application/json' \
-  --body '{"model":"example","messages":[]}'
-agent-pwd api call --cred github --method GET --path /orgs/x/repos --allow-redirect
+agent-pwd redis cmd --cred cache -- 'GET session:42'
+agent-pwd redis cmd --cred cache -- 'HGETALL user:42'
+agent-pwd redis cmd --cred cache -- 'GET' --arg 'session:42'
+agent-pwd redis cmd --cred cache -- 'LRANGE queue:jobs' --arg 0 --arg 9
 ```
 
-- `--path` must be absolute, starting with `/`, and must not contain `..` or `//`. It is appended to `base_url`; `--method` accepts `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, and `OPTIONS`.
-- `GET` and `HEAD` are auto-allowed via `http_readonly`; `POST` and other methods match `default-api-write` and return exit code `10` until a human approves.
-- `--header k:v` is repeatable. You cannot override the configured auth header, `Authorization`, `Cookie`, `Host`, or `Proxy-Authorization`.
-- Redirects are off by default (the original response is returned). `--allow-redirect` permits redirects only within the same origin host; cross-origin redirects are blocked.
-- The result contains `status`, a small allowlist of response headers (`Content-Type`, `Content-Length`, `Date`, `Server`, `Cache-Control`, `ETag`), `body`, and `truncated`. Bodies are redacted before output.
+- Only the read-only commands `GET`, `MGET`, `HGET`, `HGETALL`, `HMGET`, `LRANGE`, `LLEN`, `SMEMBERS`, `SISMEMBER`, `ZRANGE`, `ZSCORE`, `TTL`, `PTTL`, `EXISTS`, `TYPE`, `INFO`, and `DBSIZE` are accepted. Everything else — including `SET` and `DEL` — is rejected by the executor even if policy rules are loosened, which is why `default-redis-read` carries no condition.
+- A stored password is sent as `AUTH` automatically; it is optional, because an unauthenticated Redis is common. The default port is 6379.
+- The result contains `output` and `truncated`; values are redacted before output.
+- A `db` credential is refused by this action, and a `redis` credential is refused by `sql query`: the kinds no longer overlap.
 
 ### Environment variable injection
 
-`agent-pwd env run --cred <label|id> -- <command...>` sets exactly one environment variable (`key=value`) in a child process and returns redacted combined output with `exit_code`.
+`agent-pwd env run --cred <label/id> -- <command...>` sets every environment variable stored on the credential in a child process and returns redacted combined output with `exit_code` and `vars` (the injected names, never their values). Variable names must match `[A-Za-z_][A-Za-z0-9_]*`, are injected in sorted order, and a name present in both `vars` and the legacy `key`/`value` pair takes its value from `vars`.
 
 ```bash
 agent-pwd env run --cred deploy-token -- ./deploy.sh
 agent-pwd env run --cred deploy-token -- python3 -c 'import os; print("token set:", bool(os.getenv("DEPLOY_TOKEN")))'
 ```
 
-There is no command to print the stored value. If a child echoes it, the daemon's redactor replaces it with `[REDACTED]`. The child process itself is trusted with the value: anything it deliberately exfiltrates is outside the proxy's guarantees.
+There is no command to print the stored values. If a child echoes one, the daemon's redactor replaces it with `[REDACTED]`; variable names are not redacted, because a name is not secret material. The child process itself is trusted with the values: anything it deliberately exfiltrates is outside the proxy's guarantees.
+
+Child processes (`env run` and `fill apply`) start in the directory you ran the command from, so relative paths like `./deploy.sh` work even though the daemon's own working directory is `/`.
 
 ### Web password and TOTP filling with `fill`
 
@@ -385,23 +382,39 @@ There is no command to print the stored value. If a child echoes it, the daemon'
 
 ```bash
 agent-pwd fill --cred github --field password
-# -> {"handle":"<handle>","field":"password","expires_at":"...","note":"..."}
+# -> {"handle":"<handle>","field":"password","fields":["password"],"expires_at":"...","note":"..."}
 
 agent-pwd fill apply --handle <handle> -- ./browser-login.sh alice@example.com
 
 # 2FA: generate the current 6-digit TOTP from the web credential's totp_seed
 agent-pwd fill --cred github --field totp
 agent-pwd fill apply --handle <handle> -- ./enter-otp.sh
+
+# password and the current TOTP code in one child process
+agent-pwd fill --cred github --field password --field totp
+# -> {"handle":"<handle>","fields":["password","totp"],...}
+agent-pwd fill apply --handle <handle> -- python3 ./login.py
 ```
+
+Repeat `--field` to put several values of one credential in a single handle (at most 8). All values share one policy decision, one TTL and one consumption; the result of `fill apply` reports the injected field names as `fields`. How the child receives them:
+
+| Handle holds | Environment | stdin |
+|---|---|---|
+| one field | `AGENT_PWD_FILL` and `AGENT_PWD_FILL_<NAME>` | the raw value plus a newline |
+| several fields | `AGENT_PWD_FILL_<NAME>` for each field | one line of JSON, e.g. `{"password":"…","totp":"…"}` |
+| any, with `--no-env` | nothing | as above |
+
+`<NAME>` is the field name upper-cased with every non-alphanumeric character replaced by `_`: `password` → `AGENT_PWD_FILL_PASSWORD`, an `envvar` variable `DEPLOY_TOKEN` → `AGENT_PWD_FILL_DEPLOY_TOKEN`. Two fields that would collide on one variable name are rejected when the handle is issued. Because `AGENT_PWD_FILL_<NAME>` is set in the single-field case too, a child script can be written once and work for either shape.
+
+`fill apply --no-env` injects through `stdin` only. Prefer it when the child can read a pipe: environment variables are inherited by every descendant process and are dumped by some frameworks and crash handlers, while a value read once from a pipe is not visible in the process environment at all.
 
 Field mapping:
 
 | Credential kind | Supported `--field` values |
 |---|---|
 | `web` | `password` (default), `totp`, `username` |
-| `apikey` | `token` |
-| `server` | `password` |
-| `envvar` | `value` |
+| `ssh`, `db`, `redis` | `password` |
+| `envvar` | a stored variable name (`--field DEPLOY_TOKEN`), or `value` when the credential holds exactly one variable |
 
 Handles expire after 60 seconds by default (`AGENT_PWD_FILL_TTL` at daemon startup), are bound to the session and client that requested them, and are consumed even if the child later fails. `fill apply` requires a command after `--`. Browser navigation and DOM interaction belong to the child automation script, not to `agent-pwd`.
 
@@ -422,8 +435,8 @@ High-risk actions do not fail silently. The CLI prints the pending JSON object a
   "confirmation_id": "c_0123456789abcdef",
   "poll_token": "<poll_token>",
   "expires_at": "2026-11-27T12:34:56Z",
-  "reason": "rule:default-api-write",
-  "summary": "apikey/github api POST /v1/...",
+  "reason": "rule:default-sql-write",
+  "summary": "db/prod-mysql sql UPDATE users ...",
   "next": "tell the human the confirmation_id and poll token; then run agent-pwd confirm result <id> --token <poll_token>"
 }
 ```
@@ -513,7 +526,7 @@ Language precedence is `--lang` > `AGENT_PWD_LANG` > `en`. `--lang zh-CN` and `-
 | Confirmation stays `pending` | No human has approved; unattended approval is intentionally unsupported | Ask a human to run `confirm approve <id>`; use `--wait` to block. |
 | Two entries for one label, or unexpected overwrite | Legacy vault with duplicate labels; `cred add` now treats label as primary key | Re-run `cred add <kind> <label>` with the desired data to deduplicate, then verify with `cred list`. |
 | SSH fails with "no known_hosts at ..." | Strict host-key verification found no trust store | Add the host key to `<data-dir>/known_hosts`; avoid `--insecure-host-key` outside tests. |
-| SSH/SQL/API returns exit `1` with an executor error | Wrong protocol for the action, unsupported method, invalid path, or a remote error | Match credential kind to action (`server`+`ssh`, `server`+`mysql|postgres|redis`, `apikey`+`api`, `envvar`+`env`); inspect `error.message`. |
+| SSH/SQL/Redis returns exit `1` with an executor error | Wrong credential kind for the action, wrong `protocol`, or a remote error | Match credential kind to action (`ssh`+`ssh exec`, `db`+`sql query`, `redis`+`redis cmd`, `envvar`+`env run`); inspect `error.message`. |
 | Linux: confirmation has no biometric prompt | No system-level biometric API | Use `confirm approve --no-biometric` with the master password. |
 | macOS: service keeps restarting or loses session | Service launched the detaching daemon form | Reinstall the service; it must run `daemon --foreground` (LaunchAgent handles this automatically). |
 | Windows: cannot reach daemon | Named pipe ACL allows only the current user and SYSTEM | Run the CLI as the same user that started the daemon; check `service status`. |
@@ -548,14 +561,14 @@ Second confirmation is anti-injection, not anti-intrusion: it prevents a misled 
 | Install / remove autostart | `agent-pwd service install` / `agent-pwd service uninstall` / `agent-pwd service status` |
 | Start daemon | `agent-pwd daemon --foreground` or `agent-pwd daemon` |
 | Initialize / unlock / lock / inspect | `agent-pwd init` / `agent-pwd unlock` / `agent-pwd lock` / `agent-pwd status` |
-| Add credentials | `agent-pwd cred add <web|apikey|server|envvar> <label> [--secret JSON] [--risk normal|high] [--tags a,b] [--port N]` |
-| List / show / remove / restore | `agent-pwd cred list` / `agent-pwd cred show <label|id>` / `agent-pwd cred rm <label|id>` / `agent-pwd cred restore --from <backup>` |
+| Add credentials | `agent-pwd cred add <web|ssh|db|redis|envvar> <label> [--secret JSON] [--risk normal|high] [--tags a,b] [--port N]` |
+| List / show / remove / restore | `agent-pwd cred list` / `agent-pwd cred show <label/id>` / `agent-pwd cred rm <label/id>` / `agent-pwd cred restore --from <backup>` |
 | Policy | `agent-pwd policy add --cred-pattern '<glob>' --action '<glob>' --decision allow|confirm|deny [--condition ...] [--id ...]`; `agent-pwd policy list`; `agent-pwd policy rm <id>` |
-| SSH | `agent-pwd ssh exec --cred <label|id> -- '<command>' [--insecure-host-key]` |
-| SQL / Redis | `agent-pwd sql query --cred <label|id> -- '<SQL or command>' [--arg v]...` |
-| HTTP API | `agent-pwd api call --cred <label|id> --method GET --path /v1/x [--header k:v] [--body ...] [--allow-redirect]` |
-| Environment injection | `agent-pwd env run --cred <label|id> -- <command...>` |
-| Fill / apply | `agent-pwd fill --cred <label|id> --field password|totp|username|token`; `agent-pwd fill apply --handle <h> -- <command...>` |
+| SSH | `agent-pwd ssh exec --cred <label/id> -- '<command>' [--insecure-host-key]` |
+| SQL | `agent-pwd sql query --cred <label/id> -- '<SQL>' [--arg v]...` |
+| Redis | `agent-pwd redis cmd --cred <label/id> -- '<command>' [--arg v]...` |
+| Environment injection | `agent-pwd env run --cred <label/id> -- <command...>` |
+| Fill / apply | `agent-pwd fill --cred <label/id> --field password|totp|username|<VAR>` (repeatable); `agent-pwd fill apply --handle <h> [--no-env] -- <command...>` |
 | Confirm | `agent-pwd confirm approve <id> [--no-biometric]` / `agent-pwd confirm deny <id>` / `agent-pwd confirm result <id> --token <poll_token> [--wait]` |
 | Audit / health | `agent-pwd audit tail [--n 50]` / `agent-pwd audit verify` / `agent-pwd doctor` |
 | Change master password | `agent-pwd rotate-password [--new-salt]` |
@@ -566,6 +579,6 @@ Related documents:
 - [AI integration contract](contract.md) — generated by `agent-pwd docs`; the exact command registry and JSON contract.
 - [Localization guide](i18n.md) — supported languages and untranslatable machine tokens.
 - [agent-pwd skill](../skills/agent-pwd/SKILL.md) — agent-facing hard rules and usage patterns.
-- [Runnable samples](../samples/README.md) — multiple examples for web login, SSH, SQL, API, env, fill, confirmation and ops.
+- [Runnable samples](../samples/README.md) — copy-paste commands for browser automation, SSH, SQL, API, env, fill, confirmation and ops.
 - [README](../README.md) — install quick start and project overview.
 - [Security policy](../SECURITY.md) — trust boundary and private vulnerability reporting.

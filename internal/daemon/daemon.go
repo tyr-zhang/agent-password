@@ -235,7 +235,7 @@ func (d *Daemon) dispatch(req protocol.Request) protocol.Response {
 	case "lock", "auth.rotate-password", "cred.add", "cred.list", "cred.show", "cred.rm",
 		"policy.add", "policy.list", "policy.rm", "audit.tail":
 		return d.handleAdmin(req)
-	case "action.ssh", "action.sql", "action.api", "action.env", "fill.issue", "fill.apply", "fill.revoke":
+	case "action.ssh", "action.sql", "action.redis", "action.env", "fill.issue", "fill.apply", "fill.revoke":
 		return d.handleAction(req)
 	case "confirm.approve", "confirm.deny", "confirm.result", "confirm.info":
 		return d.handleConfirm(req)

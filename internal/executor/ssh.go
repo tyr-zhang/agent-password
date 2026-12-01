@@ -17,8 +17,8 @@ import (
 )
 
 func (e *Executor) runSSH(ctx context.Context, cred *store.Credential, args map[string]any) (map[string]any, error) {
-	if cred.Kind != store.KindServer || cred.Secret.Protocol != "ssh" {
-		return nil, errors.New("executor: ssh requires a server credential with protocol=ssh")
+	if cred.Kind != store.KindSSH {
+		return nil, errors.New("executor: ssh requires an ssh credential")
 	}
 	s := cred.Secret
 	if s.Host == "" {

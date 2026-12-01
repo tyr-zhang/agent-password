@@ -12,7 +12,7 @@
 
 传统密码管理器以“人方便读出密码”为第一目标；本项目恰好相反：AI 可以*使用*凭据完成任务，但无法读取凭据本身。
 
-- 四类凭据：`web`、`apikey`、`server`、`envvar`。
+- 五类凭据：`web`、`ssh`、`db`、`redis`、`envvar`。
 - 策略引擎：`allow` / `confirm` / `deny`；未知动作默认 `confirm`。
 - 哈希链审计日志，动作可追溯、凭据可即时吊销。
 - 单一 Go 二进制，`CGO_ENABLED=0`，支持 macOS / Windows / Linux。
@@ -40,11 +40,12 @@ agent-pwd status
 
 ```bash
 agent-pwd cred add web github
-agent-pwd cred add apikey openai
-agent-pwd cred add server prod-mysql          # 端口与其他字段一样交互输入
+agent-pwd cred add ssh bastion
+agent-pwd cred add db prod-mysql              # 端口与其他字段一样交互输入
+agent-pwd cred add redis cache
 agent-pwd cred add envvar deploy-token
 agent-pwd cred list
-agent-pwd cred show <label|id>     # 仅元数据，不存在输出 secret 的路径
+agent-pwd cred show <label/id>     # 仅元数据，不存在输出 secret 的路径
 ```
 
 凭据 **label 是主标识**：再次添加同名 label 会覆盖该凭据，并保留其 ID 和 `created_at`。所有引用凭据的地方（`--cred`、`cred show`、`cred rm`）都可以使用 label 或旧版 `cred_...` ID；如果某个 label 恰好等于另一个凭据的 ID，**label 优先**。
@@ -52,18 +53,18 @@ agent-pwd cred show <label|id>     # 仅元数据，不存在输出 secret 的�
 自动化场景下，把所有服务器字段（包括 `port`）放进 `--secret`；`--port` 仅作为兼容别名保留：
 
 ```bash
-agent-pwd cred add server prod-mysql \
+agent-pwd cred add db prod-mysql \
   --secret '{"protocol":"mysql","host":"127.0.0.1","port":3306,"server_user":"app","password":"<密码>","database":"appdb"}'
 ```
 
 动作命令：
 
 ```bash
-agent-pwd ssh exec --cred <label|id> -- 'uptime'
-agent-pwd sql query --cred <label|id> -- 'SELECT count(*) FROM users'
-agent-pwd api call --cred <label|id> --method GET --path /v1/me
-agent-pwd env run --cred <label|id> -- ./deploy.sh
-agent-pwd fill --cred <label|id> --field password
+agent-pwd ssh exec --cred <label/id> -- 'uptime'
+agent-pwd sql query --cred <label/id> -- 'SELECT count(*) FROM users'
+agent-pwd redis cmd --cred <label/id> -- 'GET session:42'
+agent-pwd env run --cred <label/id> -- ./deploy.sh
+agent-pwd fill --cred <label/id> --field password
 agent-pwd fill apply --handle <handle> -- ./browser-automation
 ```
 
@@ -84,7 +85,7 @@ agent-pwd docs > ~/.claude/agent-pwd-contract.md
 
 把生成的契约嵌入 `CLAUDE.md` 或技能说明。契约包含能力边界、JSON schema、退出码和确认流程，并明确声明 AI 不能读取密码。
 
-仓库自带可直接使用的人工技能：[`skills/agent-pwd/SKILL.zh-CN.md`](skills/agent-pwd/SKILL.zh-CN.md)；完整操作手册见 [`docs/manual.zh-CN.md`](docs/manual.zh-CN.md)。每种场景的可运行示例在 [`samples/`](samples/README.zh-CN.md)：网页登录、SSH、SQL、API、环境变量注入、fill、确认流程和运维。
+仓库自带可直接使用的人工技能：[`skills/agent-pwd/SKILL.zh-CN.md`](skills/agent-pwd/SKILL.zh-CN.md)；完整操作手册见 [`docs/manual.zh-CN.md`](docs/manual.zh-CN.md)。每种场景的命令示例可直接复制粘贴，见 [`samples/README.zh-CN.md`](samples/README.zh-CN.md)：浏览器自动化、SSH、SQL、API、环境变量注入、fill、确认流程和运维。
 
 ## 多语言
 

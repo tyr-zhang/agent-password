@@ -12,7 +12,7 @@ A personal credential proxy for AI agents. Secrets are stored encrypted in a sin
 
 Traditional password managers optimize for humans reading secrets. This project optimizes for the opposite: an AI can *use* a credential to complete a task but cannot read the credential itself.
 
-- Four credential kinds: `web`, `apikey`, `server`, `envvar`.
+- Five credential kinds: `web`, `ssh`, `db`, `redis`, `envvar`.
 - Policy engine: `allow` / `confirm` / `deny`; unknown actions default to `confirm`.
 - Audit log with SHA-256 hash chaining; every action is traceable and revocable.
 - Single Go binary, `CGO_ENABLED=0`, macOS / Windows / Linux.
@@ -40,30 +40,31 @@ Credentials are entered field by field; sensitive fields are hidden and never en
 
 ```bash
 agent-pwd cred add web github
-agent-pwd cred add apikey openai
-agent-pwd cred add server prod-mysql          # port is prompted like other fields
+agent-pwd cred add ssh bastion
+agent-pwd cred add db prod-mysql              # port is prompted like other fields
+agent-pwd cred add redis cache
 agent-pwd cred add envvar deploy-token
 agent-pwd cred list
-agent-pwd cred show <label|id>     # metadata only; no secret output path exists
+agent-pwd cred show <label/id>     # metadata only; no secret output path exists
 ```
 
 A credential **label is the primary key**. Adding the same label overwrites that credential while preserving its ID and `created_at`. Everywhere a credential is referenced (`--cred`, `cred show`, `cred rm`), use the label or the legacy `cred_...` ID; if a label happens to equal another credential's ID, the **label wins**.
 
-For automation, put every server field — including `port` — in `--secret`; `--port` is kept only as a compatibility alias:
+For automation, put every connection field — including `port` — in `--secret`; `--port` is kept only as a compatibility alias:
 
 ```bash
-agent-pwd cred add server prod-mysql \
+agent-pwd cred add db prod-mysql \
   --secret '{"protocol":"mysql","host":"127.0.0.1","port":3306,"server_user":"app","password":"<password>","database":"appdb"}'
 ```
 
 Actions:
 
 ```bash
-agent-pwd ssh exec --cred <label|id> -- 'uptime'
-agent-pwd sql query --cred <label|id> -- 'SELECT count(*) FROM users'
-agent-pwd api call --cred <label|id> --method GET --path /v1/me
-agent-pwd env run --cred <label|id> -- ./deploy.sh
-agent-pwd fill --cred <label|id> --field password
+agent-pwd ssh exec --cred <label/id> -- 'uptime'
+agent-pwd sql query --cred <label/id> -- 'SELECT count(*) FROM users'
+agent-pwd redis cmd --cred <label/id> -- 'GET session:42'
+agent-pwd env run --cred <label/id> -- ./deploy.sh
+agent-pwd fill --cred <label/id> --field password
 agent-pwd fill apply --handle <handle> -- ./browser-automation
 ```
 
@@ -84,7 +85,7 @@ agent-pwd docs > ~/.claude/agent-pwd-contract.md
 
 Embed the generated contract in `CLAUDE.md` or an agent skill description. It documents capabilities, limits, JSON schemas, exit codes, and the confirmation workflow — including the explicit rule that the AI cannot read secrets.
 
-A ready-to-use skill is provided at [`skills/agent-pwd/SKILL.md`](skills/agent-pwd/SKILL.md). The complete operator manual is [`docs/manual.md`](docs/manual.md). Runnable demos for every scenario live in [`samples/`](samples/README.md) — web login, SSH, SQL, API, env injection, fill, confirmation and ops.
+A ready-to-use skill is provided at [`skills/agent-pwd/SKILL.md`](skills/agent-pwd/SKILL.md). The complete operator manual is [`docs/manual.md`](docs/manual.md). Copy-paste command examples for every scenario live in [`samples/README.md`](samples/README.md) — browser automation, SSH, SQL, API, env injection, fill, confirmation and ops.
 
 ## Languages
 

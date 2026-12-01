@@ -35,7 +35,7 @@ agent-pwd audit verify               # 校验哈希链
 
 - **只有 CLI。** Agent 不能直接打开 socket，只能执行命令。动作命令默认输出 JSON（用 `--human` 切换为紧凑文本）；daemon IPC 信封不会暴露给调用方。
 - **Label 是主键。** `cred add <kind> <label>` 遇到已存在的 label 会原地覆盖该凭据：ID 与 `created_at` 保留，`updated_at` 及所有 secret/策略相关字段被替换，旧 vault 中重复的 label 会被清理。`--cred`、`cred show` 与 `cred rm` 都接受 label 或 ID。
-- **动作而非值。** 不存在 `cred show --secret`，没有 HTTP API，也没有任何命令返回已存储的值。daemon 会把密钥注入 SSH 连接、SQL 客户端、HTTP 请求、子进程和一次性 fill handle。
+- **动作而非值。** 不存在 `cred show --secret`，没有 HTTP API，也没有任何命令返回已存储的值。daemon 会把密钥注入 SSH 连接、SQL 客户端、Redis 连接、子进程和一次性 fill handle。
 - **策略先行。** 每条动作由第一条匹配的策略规则判定；未知组合一律落到 `confirm`。标记为 `risk: high` 的凭据会把 `allow` 降级为 `confirm`；显式 `deny` 永远优先。
 - **全程审计。** `started`、`approved`、`denied`、`timeout`、`completed` 以及策略拒绝结果都会追加到哈希链日志，`audit verify` 可检测篡改、缺口和顺序变化。
 
@@ -154,12 +154,13 @@ agent-pwd status                     # 以秒显示实际生效值
 
 ## 4. 凭据管理
 
-`agent-pwd cred add <web|apikey|server|envvar> <label>` 默认交互式录入：字段从终端/stdin 读取，隐藏字段不回显，从而不会进入 shell 历史。
+`agent-pwd cred add <web|ssh|db|redis|envvar> <label>` 默认交互式录入：字段从终端/stdin 读取，隐藏字段不回显，从而不会进入 shell 历史。
 
 ```bash
 agent-pwd cred add web github
-agent-pwd cred add apikey openai
-agent-pwd cred add server prod-mysql
+agent-pwd cred add ssh bastion
+agent-pwd cred add db prod-mysql
+agent-pwd cred add redis cache
 agent-pwd cred add envvar deploy-token
 ```
 
@@ -168,31 +169,30 @@ agent-pwd cred add envvar deploy-token
 | Kind | 提示字段 | 隐藏字段 |
 |---|---|---|
 | `web` | `username`、`password`、`totp_seed (optional)`、`url (optional)` | `password` |
-| `apikey` | `base_url`、`header_name (default Authorization)`、`token` | `token` |
-| `server` | `protocol (ssh/mysql/postgres/redis)`、`host`、`port (optional)`、`server_user`、`password (or leave empty for key)`、`private_key (optional)`、`key_path (optional)`、`passphrase (optional)`、`database (optional)` | `password`、`private_key`、`passphrase` |
-| `envvar` | `key`、`value` | `value` |
+| `ssh` | `host`、`port (optional)`、`server_user`、`password (or leave empty for key)`、`private_key (optional)`、`key_path (optional)`、`passphrase (optional)` | `password`、`private_key`、`passphrase` |
+| `db` | `protocol (mysql/postgres)`、`host`、`port (optional)`、`server_user`、`password`、`database (optional)` | `password` |
+| `redis` | `host`、`port (optional)`、`password (optional)` | `password` |
+| `envvar` | `key (empty to finish)` + `value`，循环提示直到输入空 key | `value` |
 
 自动化场景使用 `--secret` 加 JSON 对象。JSON 层面所有字段均可省略，但 daemon 会校验每种凭据的必填项：
 
 | JSON 字段 | 类型 | Kind | 必填 | 含义 |
 |---|---|---|---|---|
 | `username` | string | `web` | 是 | 登录用户名 |
-| `password` | string | `web`、`server` | `web` 必填 | 网站密码；`server` 只需 password/private key/key path 之一 |
+| `password` | string | `web`、`ssh`、`db`、`redis` | `web`/`db` 必填 | `ssh` 只需 password/private key/key path 之一；`redis` 可不填 |
 | `totp_seed` | string | `web` | 否 | Base32 TOTP seed，供 `fill --field totp` 使用 |
 | `url` | string | `web` | 否 | 可选的网站 URL |
-| `base_url` | string | `apikey` | 是 | 与 `--path` 拼接的 scheme + host 前缀，如 `https://api.example.com` |
-| `header_name` | string | `apikey` | 否 | 认证 header 名称，默认 `Authorization` |
-| `token` | string | `apikey` | 是 | 由 daemon 注入认证 header 的值 |
-| `protocol` | string | `server` | 是 | `ssh`、`mysql`、`postgres`/`postgresql` 或 `redis` |
-| `host` | string | `server` | 是 | 主机名或 IP |
-| `port` | number | `server` | 否 | TCP 端口；默认 22 (ssh)、3306 (mysql)、5432 (postgres)、6379 (redis) |
-| `server_user` | string | `server` | 是 | SSH/数据库用户名 |
-| `private_key` | string | `server` | 否 | PEM 私钥内容 |
-| `key_path` | string | `server` | 否 | 私钥文件路径，由 daemon 读取 |
-| `passphrase` | string | `server` | 否 | 加密私钥的口令 |
-| `database` | string | `server` | 否 | SQL 协议使用的数据库名 |
-| `key` | string | `envvar` | 是 | 环境变量名 |
-| `value` | string | `envvar` | 是 | 环境变量值 |
+| `protocol` | string | `db` | 是 | `mysql` 或 `postgres`/`postgresql` |
+| `host` | string | `ssh`、`db`、`redis` | 是 | 主机名或 IP |
+| `port` | number | `ssh`、`db`、`redis` | 否 | TCP 端口；默认 22 (ssh)、3306 (mysql)、5432 (postgres)、6379 (redis) |
+| `server_user` | string | `ssh`、`db` | 是 | SSH 或数据库用户名 |
+| `private_key` | string | `ssh` | 否 | PEM 私钥内容 |
+| `key_path` | string | `ssh` | 否 | 私钥文件路径，由 daemon 读取 |
+| `passphrase` | string | `ssh` | 否 | 加密私钥的口令 |
+| `database` | string | `db` | 否 | 数据库名 |
+| `key` | string | `envvar` | 兼容 | 单个环境变量名（每个凭据一组） |
+| `value` | string | `envvar` | 兼容 | `key` 对应的值 |
+| `vars` | object | `envvar` | 是 | 环境变量名到值的映射，例如 `{"DEPLOY_TOKEN":"…","REGISTRY_USER":"…"}`；变量名冲突时 `vars` 优先于 `key`/`value`。`vars` 与 `key`/`value` 至少提供一种 |
 
 `cred add` 其他标志：`--risk normal|high`（默认 `normal`；`high` 会让该凭据的所有动作强制确认）、`--tags a,b,c`（逗号分隔）和 `--port N`。`--port` 仅为兼容别名：无论端口来自 `--secret` 还是交互提示，它都会覆盖 `secret.port`。自动化时请始终把规范的 `port` 字段放进 `--secret`。
 
@@ -206,28 +206,33 @@ agent-pwd cred add web github --tags work,2fa --risk high
 agent-pwd cred add web github \
   --secret '{"username":"alice@example.com","password":"<密码>","totp_seed":"JBSWY3DPEHPK3PXP","url":"https://github.com"}'
 
-# apikey：交互式
-agent-pwd cred add apikey openai
+# db：交互式（端口与其他字段一样交互输入）
+agent-pwd cred add db prod-mysql
 
-# apikey：自动化（header_name 默认 Authorization）
-agent-pwd cred add apikey openai \
-  --secret '{"base_url":"https://api.openai.com","header_name":"Authorization","token":"<token>"}'
-
-# server：交互式（端口与其他字段一样交互输入）
-agent-pwd cred add server prod-mysql
-
-# server：自动化——把 port 放进 secret JSON
-agent-pwd cred add server prod-mysql \
+# db：自动化——把 port 放进 secret JSON
+agent-pwd cred add db prod-mysql \
   --secret '{"protocol":"mysql","host":"127.0.0.1","port":3306,"server_user":"app","password":"<密码>","database":"appdb"}'
 
-# server：SSH 密钥认证
-agent-pwd cred add server bastion \
-  --secret '{"protocol":"ssh","host":"bastion.example.com","port":22,"server_user":"ops","key_path":"/Users/me/.ssh/id_ed25519","passphrase":"<口令>"}'
+# ssh：密码认证
+agent-pwd cred add ssh bastion \
+  --secret '{"host":"bastion.example.com","port":22,"server_user":"ops","password":"<密码>"}'
 
-# envvar：交互式
+# ssh：密钥认证
+agent-pwd cred add ssh bastion \
+  --secret '{"host":"bastion.example.com","port":22,"server_user":"ops","key_path":"/Users/me/.ssh/id_ed25519","passphrase":"<口令>"}'
+
+# redis：password 可选
+agent-pwd cred add redis cache \
+  --secret '{"host":"127.0.0.1","port":6379,"password":"<密码>"}'
+
+# envvar：交互式——循环提示 key/value，输入空 key 结束
 agent-pwd cred add envvar deploy-token
 
-# envvar：自动化
+# envvar：自动化——一个凭据可包含任意数量的变量
+agent-pwd cred add envvar deploy-token \
+  --secret '{"vars":{"DEPLOY_TOKEN":"<值>","REGISTRY_USER":"<值>"}}'
+
+# envvar：旧的单组写法依然可用
 agent-pwd cred add envvar deploy-token \
   --secret '{"key":"DEPLOY_TOKEN","value":"<值>"}'
 ```
@@ -264,41 +269,39 @@ agent-pwd unlock
 
 ## 5. 策略引擎
 
-策略规则保存在加密 vault 中，自上而下判定；第一条同时匹配凭据 pattern、动作与条件的规则胜出。若无任何规则匹配，决策为 `confirm`（既不静默 `allow`，也不会硬 `deny` 导致新凭据完全不可用）。pattern 是 Go `path.Match` glob，匹配对象是 `<kind>:<id>`，例如 `server:cred_ab12...`，而不是 label。
+策略规则保存在加密 vault 中，自上而下判定；第一条同时匹配凭据 pattern、动作与条件的规则胜出。若无任何规则匹配，决策为 `confirm`（既不静默 `allow`，也不会硬 `deny` 导致新凭据完全不可用）。pattern 是 Go `path.Match` glob，匹配对象是 `<kind>:<id>`，例如 `ssh:cred_ab12...`，而不是 label。
 
 `init` 安装的默认规则，按优先级排列：
 
 | # | Rule ID | `cred_pattern` | `action` | `condition` | Decision |
 |---|---|---|---|---|---|
-| 1 | `default-ssh` | `server:*` | `ssh` | — | `allow` |
-| 2 | `default-sql-read` | `server:*` | `sql` | `sql_readonly` | `allow` |
-| 3 | `default-api-read` | `apikey:*` | `api` | `http_readonly` | `allow` |
+| 1 | `default-ssh` | `ssh:*` | `ssh` | — | `allow` |
+| 2 | `default-sql-read` | `db:*` | `sql` | `sql_readonly` | `allow` |
+| 3 | `default-redis-read` | `redis:*` | `redis` | — | `allow` |
 | 4 | `default-fill` | `*` | `fill` | — | `allow` |
 | 5 | `default-env` | `*` | `env` | — | `allow` |
 | 6 | `default-sql-write` | `*` | `sql` | — | `confirm` |
-| 7 | `default-api-write` | `*` | `api` | — | `confirm` |
 | 8 | `default-fallback` | `*` | `*` | — | `confirm` |
 
 条件说明：
 
 - `sql_readonly`：去掉注释并裁剪后，查询以 `SELECT`、`SHOW`、`DESCRIBE`、`DESC` 或 `EXPLAIN` 开头，且不包含第二条语句。允许单个结尾 `;`；`WITH` 被视为写操作，需要确认。
-- `http_readonly`：HTTP 方法为 `GET` 或 `HEAD`。其他方法落到写规则，需要确认。
 - 无条件表示规则适用于所有匹配动作。
 
 新规则插入到**最前面**，因此最新规则优先级最高：
 
 ```bash
-agent-pwd policy add --cred-pattern 'server:*' --action ssh --decision deny
-agent-pwd policy add --cred-pattern 'apikey:*' --action api --condition http_readonly --decision allow
-agent-pwd policy add --cred-pattern 'server:cred_ab12cd34ef567890' --action sql --condition sql_readonly --decision allow --id allow-one-sql
-agent-pwd policy add --cred-pattern 'apikey:*' --action '*' --decision confirm
+agent-pwd policy add --cred-pattern 'ssh:*' --action ssh --decision deny
+agent-pwd policy add --cred-pattern 'redis:*' --action redis --decision confirm
+agent-pwd policy add --cred-pattern 'db:cred_ab12cd34ef567890' --action sql --condition sql_readonly --decision allow --id allow-one-sql
+agent-pwd policy add --cred-pattern 'db:*' --action '*' --decision confirm
 agent-pwd policy list
 agent-pwd policy rm allow-one-sql
 ```
 
 注意事项：
 
-- `--decision` 必须是 `allow`、`confirm` 或 `deny`；`--condition` 必须是空、`sql_readonly` 或 `http_readonly`。
+- `--decision` 必须是 `allow`、`confirm` 或 `deny`；`--condition` 必须是空或 `sql_readonly`。
 - `--id` 可选；省略时 daemon 生成 `rule_...`，重复 ID 会被拒绝。`policy rm <id>` 使用的是规则 ID，不是凭据 ID。
 - 优先级即列表顺序：`policy list` 显示的顺序就是判定顺序。宽泛的 `deny` 放在窄范围 `allow` 之前会立即终止判定。
 - `risk: high` 的凭据会把命中的 `allow` 降级为 `confirm`。命中的 `deny` 绝对优先，不会被降级，也不会被后面的规则覆盖。
@@ -306,11 +309,11 @@ agent-pwd policy rm allow-one-sql
 
 ## 6. 动作
 
-所有动作命令都接受 `--cred <label|id>`，默认输出 JSON，返回脱敏结果。请用 `--` 分隔 CLI 选项与远程命令或 SQL 文本。动作执行超时为 30 秒；输出上限 1 MiB（截断时 `truncated: true`），SQL 结果上限 1000 行。
+所有动作命令都接受 `--cred <label/id>`，默认输出 JSON，返回脱敏结果。请用 `--` 分隔 CLI 选项与远程命令或 SQL 文本。动作执行超时为 30 秒；输出上限 1 MiB（截断时 `truncated: true`），SQL 结果上限 1000 行。运行下文任何示例前，先用 `agent-pwd cred add <type> <label>` 创建示例引用的凭据（敏感字段通过交互提示输入，见第 4 节）。
 
 ### SSH 执行
 
-`agent-pwd ssh exec --cred <label|id> -- <command...>` 需要 `protocol=ssh` 的 `server` 凭据、密码和/或密钥，并且默认要求数据目录中有 `known_hosts`。默认端口 22。密码、私钥与口令永远不会出现在结果中。
+`agent-pwd ssh exec --cred <label/id> -- <command...>` 需要 `ssh` 凭据、密码和/或密钥，并且默认要求数据目录中有 `known_hosts`。默认端口 22。密码、私钥与口令永远不会出现在结果中。
 
 ```bash
 agent-pwd ssh exec --cred bastion -- 'uptime'
@@ -320,9 +323,9 @@ agent-pwd ssh exec --cred bastion --insecure-host-key -- 'uname -a'   # 仅用�
 
 主机密钥：默认严格校验 `known_hosts`。若文件不存在，动作会失败并提示其路径；请先添加主机密钥到 `<data-dir>/known_hosts`。`--insecure-host-key` 会完全关闭校验，允许中间人攻击——仅限测试，使用时须告知他人。结果包含 `output`、`exit_code` 与 `truncated`。
 
-### SQL：MySQL、PostgreSQL、Redis
+### SQL：MySQL 与 PostgreSQL
 
-`agent-pwd sql query --cred <label|id> -- "<SQL>" [--arg v]...` 适用于使用 `mysql`、`postgres` 或 `redis` 的 `server` 凭据。`--arg` 将值绑定为查询参数（多个值请重复该标志），而不是拼接进 SQL 文本。
+`agent-pwd sql query --cred <label/id> -- "<SQL>" [--arg v]...` 适用于 `protocol` 为 `mysql` 或 `postgres` 的 `db` 凭据。`--arg` 将值绑定为查询参数（多个值请重复该标志），而不是拼接进 SQL 文本。Redis 有独立命令，见下一节。
 
 ```bash
 # MySQL：默认被 default-sql-read 放行
@@ -336,48 +339,42 @@ agent-pwd sql query --cred prod-mysql -- 'SELECT id FROM users WHERE team = ? AN
 
 # 写操作命中 default-sql-write，返回退出码 10 等待确认
 agent-pwd sql query --cred prod-mysql -- 'UPDATE users SET active = 0 WHERE id = 42'
-
-# Redis 使用同一命令，但只有只读命令白名单
-agent-pwd sql query --cred cache -- 'GET session:42'
-agent-pwd sql query --cred cache -- 'HGETALL user:42'
 ```
 
 只读路径规则：
 
-- `SELECT`、`SHOW`、`DESCRIBE`、`DESC`、`EXPLAIN` 对 `server:*` 自动放行；其他起始动词（包括 `WITH`）需要确认。
+- `SELECT`、`SHOW`、`DESCRIBE`、`DESC`、`EXPLAIN` 对 `db:*` 自动放行；其他起始动词（包括 `WITH`）需要确认。
 - 多语句输入不算只读：允许一个结尾分号，出现第二个 `;` 则拒绝。分类前会去掉注释，因此注释花招无法伪装成读操作。MySQL 连接还设置了 `multiStatements=false`。
-- Redis 只允许只读命令 `GET`、`MGET`、`HGET`、`HGETALL`、`HMGET`、`LRANGE`、`LLEN`、`SMEMBERS`、`SISMEMBER`、`ZRANGE`、`ZSCORE`、`TTL`、`PTTL`、`EXISTS`、`TYPE`、`INFO`、`DBSIZE`。若凭据中有密码，会自动发送 `AUTH`；默认端口 6379。即使放宽策略，执行器仍会拒绝写命令。
 - PostgreSQL 使用 TLS（`sslmode=require`），默认端口 5432。
 
-### HTTP API 调用
+### Redis
 
-`agent-pwd api call --cred <label|id> --method GET --path /v1/x` 需要 `apikey` 凭据。daemon 把 `token` 注入配置的 `header_name`（默认 `Authorization`）；调用方不接触 token。默认方法为 `GET`。
+`agent-pwd redis cmd --cred <label/id> -- "GET key" [--arg v]...` 需要 `redis` 凭据。`--arg` 用于追加命令参数，这样值不必拼接进命令文本。
 
 ```bash
-agent-pwd api call --cred github --method GET --path /user
-agent-pwd api call --cred github --method HEAD --path /v1/status
-agent-pwd api call --cred openai --method POST --path /v1/chat/completions \
-  --header 'Content-Type: application/json' \
-  --body '{"model":"example","messages":[]}'
-agent-pwd api call --cred github --method GET --path /orgs/x/repos --allow-redirect
+agent-pwd redis cmd --cred cache -- 'GET session:42'
+agent-pwd redis cmd --cred cache -- 'HGETALL user:42'
+agent-pwd redis cmd --cred cache -- 'GET' --arg 'session:42'
+agent-pwd redis cmd --cred cache -- 'LRANGE queue:jobs' --arg 0 --arg 9
 ```
 
-- `--path` 必须是绝对路径（以 `/` 开头），且不得包含 `..` 或 `//`；它会拼接到 `base_url` 后。`--method` 接受 `GET`、`HEAD`、`POST`、`PUT`、`PATCH`、`DELETE`、`OPTIONS`。
-- `GET` 与 `HEAD` 通过 `http_readonly` 自动放行；`POST` 等方法命中 `default-api-write`，在人工批准前返回退出码 `10`。
-- `--header k:v` 可重复使用。不能覆盖已配置的认证 header、`Authorization`、`Cookie`、`Host` 或 `Proxy-Authorization`。
-- 默认不跟随重定向（返回原始响应）。`--allow-redirect` 只允许同源主机内的重定向；跨源重定向会被阻止。
-- 结果包含 `status`、少量允许出现的响应 header（`Content-Type`、`Content-Length`、`Date`、`Server`、`Cache-Control`、`ETag`）、`body` 与 `truncated`。响应体在输出前会脱敏。
+- 只接受只读命令 `GET`、`MGET`、`HGET`、`HGETALL`、`HMGET`、`LRANGE`、`LLEN`、`SMEMBERS`、`SISMEMBER`、`ZRANGE`、`ZSCORE`、`TTL`、`PTTL`、`EXISTS`、`TYPE`、`INFO`、`DBSIZE`。其他命令——包括 `SET` 和 `DEL`——即使放宽策略也会被执行器拒绝，这也是 `default-redis-read` 不需要条件的原因。
+- 若凭据中有密码，会自动发送 `AUTH`；密码可选，因为无认证的 Redis 很常见。默认端口 6379。
+- 结果包含 `output` 与 `truncated`；值在输出前会脱敏。
+- 这个动作拒绝 `db` 凭据，`sql query` 也拒绝 `redis` 凭据：两种 kind 不再重叠。
 
 ### 环境变量注入
 
-`agent-pwd env run --cred <label|id> -- <command...>` 在子进程中只注入一个环境变量（`key=value`），返回脱敏后的合并输出及 `exit_code`。
+`agent-pwd env run --cred <label/id> -- <command...>` 在子进程中注入该凭据存储的所有环境变量，返回脱敏后的合并输出、`exit_code` 以及 `vars`（已注入的变量名，绝不包含值）。变量名必须匹配 `[A-Za-z_][A-Za-z0-9_]*`，按名称排序注入；同一个变量名同时出现在 `vars` 和旧的 `key`/`value` 中时，取 `vars` 的值。
 
 ```bash
 agent-pwd env run --cred deploy-token -- ./deploy.sh
 agent-pwd env run --cred deploy-token -- python3 -c 'import os; print("token set:", bool(os.getenv("DEPLOY_TOKEN")))'
 ```
 
-没有任何命令可以打印已存储的值。如果子进程回显该值，daemon 的脱敏器会把它替换为 `[REDACTED]`。子进程本身已经信任该值：它主动外传数据不在代理的保证范围内。
+没有任何命令可以打印已存储的值。如果子进程回显某个值，daemon 的脱敏器会把它替换为 `[REDACTED]`；变量名不会被脱敏，因为变量名本身不是密钥材料。子进程本身已经信任这些值：它主动外传数据不在代理的保证范围内。
+
+子进程（`env run` 与 `fill apply`）在你执行命令时所在的目录中启动，因此 `./deploy.sh` 这类相对路径可以正常工作——尽管 daemon 自身的工作目录是 `/`。
 
 ### 用 `fill` 填写网页密码与 TOTP
 
@@ -385,23 +382,39 @@ agent-pwd env run --cred deploy-token -- python3 -c 'import os; print("token set
 
 ```bash
 agent-pwd fill --cred github --field password
-# -> {"handle":"<handle>","field":"password","expires_at":"...","note":"..."}
+# -> {"handle":"<handle>","field":"password","fields":["password"],"expires_at":"...","note":"..."}
 
 agent-pwd fill apply --handle <handle> -- ./browser-login.sh alice@example.com
 
 # 2FA：从 web 凭据的 totp_seed 生成当前 6 位验证码
 agent-pwd fill --cred github --field totp
 agent-pwd fill apply --handle <handle> -- ./enter-otp.sh
+
+# 密码和当前 TOTP 一起给同一个子进程
+agent-pwd fill --cred github --field password --field totp
+# -> {"handle":"<handle>","fields":["password","totp"],...}
+agent-pwd fill apply --handle <handle> -- python3 ./login.py
 ```
+
+重复 `--field` 可以把同一个凭据的多个值放进一个 handle（最多 8 个）。这些值共享一次策略判定、一个 TTL、一次消费；`fill apply` 的结果会用 `fields` 报告注入了哪些字段名。子进程的接收方式：
+
+| handle 携带 | 环境变量 | stdin |
+|---|---|---|
+| 一个字段 | `AGENT_PWD_FILL` 和 `AGENT_PWD_FILL_<NAME>` | 裸值加一个换行 |
+| 多个字段 | 每个字段一个 `AGENT_PWD_FILL_<NAME>` | 一行 JSON，例如 `{"password":"…","totp":"…"}` |
+| 任意数量，加 `--no-env` | 不设置 | 同上 |
+
+`<NAME>` 是字段名转大写、并把所有非字母数字字符替换为 `_`：`password` → `AGENT_PWD_FILL_PASSWORD`，`envvar` 的变量 `DEPLOY_TOKEN` → `AGENT_PWD_FILL_DEPLOY_TOKEN`。两个字段若映射到同一个变量名，会在签发 handle 时被拒绝。由于单字段时也会设置 `AGENT_PWD_FILL_<NAME>`，子进程脚本可以只写一套逻辑，兼容两种形态。
+
+`fill apply --no-env` 只通过 `stdin` 注入。只要子进程能读管道就优先用它：环境变量会被所有后代进程继承，也可能被某些框架和崩溃处理器整体打印出来，而从管道里读一次的值根本不出现在进程环境中。
 
 字段映射：
 
 | 凭据 Kind | 支持的 `--field` 值 |
 |---|---|
 | `web` | `password`（默认）、`totp`、`username` |
-| `apikey` | `token` |
-| `server` | `password` |
-| `envvar` | `value` |
+| `ssh`、`db`、`redis` | `password` |
+| `envvar` | 已存储的变量名（`--field DEPLOY_TOKEN`）；当凭据只有一个变量时也可用 `value` |
 
 handle 默认 60 秒过期（daemon 启动时通过 `AGENT_PWD_FILL_TTL` 配置），与申请它的会话和客户端绑定，且即使子进程随后失败也会被消费掉。`fill apply` 要求在 `--` 后提供命令。浏览器导航与 DOM 交互由子自动化脚本负责，不属于 `agent-pwd`。
 
@@ -422,8 +435,8 @@ handle 默认 60 秒过期（daemon 启动时通过 `AGENT_PWD_FILL_TTL` 配置�
   "confirmation_id": "c_0123456789abcdef",
   "poll_token": "<poll_token>",
   "expires_at": "2026-11-27T12:34:56Z",
-  "reason": "rule:default-api-write",
-  "summary": "apikey/github api POST /v1/...",
+  "reason": "rule:default-sql-write",
+  "summary": "db/prod-mysql sql UPDATE users ...",
   "next": "tell the human the confirmation_id and poll token; then run agent-pwd confirm result <id> --token <poll_token>"
 }
 ```
@@ -513,7 +526,7 @@ agent-pwd docs --format json
 | 确认一直处于 `pending` | 尚无人批准；系统有意不支持无人值守批准 | 请人类运行 `confirm approve <id>`；需要阻塞时用 `--wait`。 |
 | 一个 label 出现两条记录，或发生意外覆盖 | 旧 vault 有重复 label；现在 label 是主键 | 用期望的数据重新执行 `cred add <kind> <label>` 以去重，再用 `cred list` 核对。 |
 | SSH 报 "no known_hosts at ..." | 严格主机密钥校验未找到信任库 | 把主机密钥添加到 `<data-dir>/known_hosts`；测试之外避免使用 `--insecure-host-key`。 |
-| SSH/SQL/API 返回退出码 `1` 及执行器错误 | 凭据协议与动作不匹配、HTTP 方法不支持、path 非法或远端报错 | 让凭据类型匹配动作（`server`+`ssh`、`server`+`mysql|postgres|redis`、`apikey`+`api`、`envvar`+`env`）；查看 `error.message`。 |
+| SSH/SQL/Redis 返回退出码 `1` 及执行器错误 | 凭据 kind 与动作不匹配、`protocol` 不对或远端报错 | 让凭据 kind 匹配动作（`ssh`+`ssh exec`、`db`+`sql query`、`redis`+`redis cmd`、`envvar`+`env run`）；查看 `error.message`。 |
 | Linux：确认时没有生物识别弹窗 | 没有系统级生物识别 API | 使用 `confirm approve --no-biometric` 并输入主密码。 |
 | macOS：服务反复重启或丢失会话 | 服务启动了会脱离终端的 daemon 形式 | 重新安装服务；它必须运行 `daemon --foreground`（LaunchAgent 已自动处理）。 |
 | Windows：连不上 daemon | 命名管道 ACL 仅允许当前用户与 SYSTEM | 用启动 daemon 的同一用户运行 CLI；检查 `service status`。 |
@@ -548,14 +561,14 @@ agent-pwd docs --format json
 | 安装 / 移除自启动 | `agent-pwd service install` / `agent-pwd service uninstall` / `agent-pwd service status` |
 | 启动 daemon | `agent-pwd daemon --foreground` 或 `agent-pwd daemon` |
 | 初始化 / 解锁 / 锁定 / 查看 | `agent-pwd init` / `agent-pwd unlock` / `agent-pwd lock` / `agent-pwd status` |
-| 添加凭据 | `agent-pwd cred add <web|apikey|server|envvar> <label> [--secret JSON] [--risk normal|high] [--tags a,b] [--port N]` |
-| 列表 / 查看 / 删除 / 恢复 | `agent-pwd cred list` / `agent-pwd cred show <label|id>` / `agent-pwd cred rm <label|id>` / `agent-pwd cred restore --from <backup>` |
+| 添加凭据 | `agent-pwd cred add <web|ssh|db|redis|envvar> <label> [--secret JSON] [--risk normal|high] [--tags a,b] [--port N]` |
+| 列表 / 查看 / 删除 / 恢复 | `agent-pwd cred list` / `agent-pwd cred show <label/id>` / `agent-pwd cred rm <label/id>` / `agent-pwd cred restore --from <backup>` |
 | 策略 | `agent-pwd policy add --cred-pattern '<glob>' --action '<glob>' --decision allow|confirm|deny [--condition ...] [--id ...]`；`agent-pwd policy list`；`agent-pwd policy rm <id>` |
-| SSH | `agent-pwd ssh exec --cred <label|id> -- '<command>' [--insecure-host-key]` |
-| SQL / Redis | `agent-pwd sql query --cred <label|id> -- '<SQL 或命令>' [--arg v]...` |
-| HTTP API | `agent-pwd api call --cred <label|id> --method GET --path /v1/x [--header k:v] [--body ...] [--allow-redirect]` |
-| 环境变量注入 | `agent-pwd env run --cred <label|id> -- <command...>` |
-| fill / apply | `agent-pwd fill --cred <label|id> --field password|totp|username|token`；`agent-pwd fill apply --handle <h> -- <command...>` |
+| SSH | `agent-pwd ssh exec --cred <label/id> -- '<command>' [--insecure-host-key]` |
+| SQL | `agent-pwd sql query --cred <label/id> -- '<SQL>' [--arg v]...` |
+| Redis | `agent-pwd redis cmd --cred <label/id> -- '<命令>' [--arg v]...` |
+| 环境变量注入 | `agent-pwd env run --cred <label/id> -- <command...>` |
+| fill / apply | `agent-pwd fill --cred <label/id> --field password|totp|username|<VAR>`（可重复）；`agent-pwd fill apply --handle <h> [--no-env] -- <command...>` |
 | 确认 | `agent-pwd confirm approve <id> [--no-biometric]` / `agent-pwd confirm deny <id>` / `agent-pwd confirm result <id> --token <poll_token> [--wait]` |
 | 审计 / 健康 | `agent-pwd audit tail [--n 50]` / `agent-pwd audit verify` / `agent-pwd doctor` |
 | 修改主密码 | `agent-pwd rotate-password [--new-salt]` |
@@ -566,6 +579,6 @@ agent-pwd docs --format json
 - [AI 集成契约](contract.zh-CN.md)——由 `agent-pwd docs` 生成，包含精确的命令注册表与 JSON 契约。
 - [本地化指南](i18n.zh-CN.md)——支持的语言与不可翻译的机器 token。
 - [agent-pwd 技能](../skills/agent-pwd/SKILL.zh-CN.md)——面向 agent 的硬性规则与用法。
-- [可运行示例](../samples/README.zh-CN.md)——网页登录、SSH、SQL、API、env、fill、确认流程与运维的多组案例。
+- [可运行示例](../samples/README.zh-CN.md)——浏览器自动化、SSH、SQL、API、env、fill、确认流程与运维的可复制命令示例。
 - [README](../README.zh-CN.md)——安装快速上手与项目概览。
 - [安全政策](../SECURITY.zh-CN.md)——信任边界与漏洞私密报告方式。

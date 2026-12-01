@@ -23,26 +23,26 @@ type Decision struct {
 }
 
 type Context struct {
-	Method string // api
-	SQL    string // sql / redis
+	SQL string // sql / redis command text
 }
 
 func DefaultRules() []store.Rule {
 	return []store.Rule{
-		{ID: "default-ssh", CredPat: "server:*", Action: "ssh", Condition: "", Decision: Allow},
-		{ID: "default-sql-read", CredPat: "server:*", Action: "sql", Condition: "sql_readonly", Decision: Allow},
-		{ID: "default-api-read", CredPat: "apikey:*", Action: "api", Condition: "http_readonly", Decision: Allow},
+		{ID: "default-ssh", CredPat: "ssh:*", Action: "ssh", Condition: "", Decision: Allow},
+		{ID: "default-sql-read", CredPat: "db:*", Action: "sql", Condition: "sql_readonly", Decision: Allow},
+		// The redis executor only accepts its read-only command allowlist, so
+		// this rule needs no condition of its own.
+		{ID: "default-redis-read", CredPat: "redis:*", Action: "redis", Condition: "", Decision: Allow},
 		{ID: "default-fill", CredPat: "*", Action: "fill", Condition: "", Decision: Allow},
 		{ID: "default-env", CredPat: "*", Action: "env", Condition: "", Decision: Allow},
 		{ID: "default-sql-write", CredPat: "*", Action: "sql", Condition: "", Decision: Confirm},
-		{ID: "default-api-write", CredPat: "*", Action: "api", Condition: "", Decision: Confirm},
 		{ID: "default-fallback", CredPat: "*", Action: "*", Condition: "", Decision: Confirm},
 	}
 }
 
 func ValidDecision(d string) bool { return d == Allow || d == Confirm || d == Deny }
 
-func ValidCondition(c string) bool { return c == "" || c == "sql_readonly" || c == "http_readonly" }
+func ValidCondition(c string) bool { return c == "" || c == "sql_readonly" }
 
 func matches(pattern, value string) bool {
 	ok, err := path.Match(pattern, value)
@@ -61,10 +61,6 @@ func Decide(rules []store.Rule, cred *store.Credential, action string, ctx Conte
 		case "":
 		case "sql_readonly":
 			if !SQLReadOnly(ctx.SQL) {
-				continue
-			}
-		case "http_readonly":
-			if !HTTPReadOnly(ctx.Method) {
 				continue
 			}
 		default:
@@ -141,13 +137,4 @@ func stripComments(s string) string {
 		b.WriteByte(c)
 	}
 	return b.String()
-}
-
-func HTTPReadOnly(method string) bool {
-	switch strings.ToUpper(strings.TrimSpace(method)) {
-	case "GET", "HEAD":
-		return true
-	default:
-		return false
-	}
 }

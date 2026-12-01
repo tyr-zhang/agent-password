@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -106,10 +107,28 @@ func secretsOf(body *store.Body) []string {
 	var out []string
 	for i := range body.Credentials {
 		v := reflect.ValueOf(body.Credentials[i].Secret)
+		t := v.Type()
 		for j := 0; j < v.NumField(); j++ {
+			// Environment variable names are not secret material, and
+			// redacting a name like DEPLOY_TOKEN would mangle ordinary child
+			// output. Their values are registered below, from both the legacy
+			// Key/Value pair and the Vars map.
+			if t.Field(j).Name == "Key" {
+				continue
+			}
 			f := v.Field(j)
-			if f.Kind() == reflect.String && f.String() != "" {
-				out = append(out, f.String())
+			switch f.Kind() {
+			case reflect.String:
+				if f.String() != "" {
+					out = append(out, f.String())
+				}
+			case reflect.Map:
+				iter := f.MapRange()
+				for iter.Next() {
+					if val := iter.Value(); val.Kind() == reflect.String && val.String() != "" {
+						out = append(out, val.String())
+					}
+				}
 			}
 		}
 	}
@@ -361,32 +380,51 @@ func validateSecret(kind store.Kind, s *store.Secret) error {
 		if s.Username == "" || s.Password == "" {
 			return fmt.Errorf("web requires username and password")
 		}
-	case store.KindAPIKey:
-		if s.BaseURL == "" || s.Token == "" {
-			return fmt.Errorf("apikey requires base_url and token")
-		}
-		if s.HeaderName == "" {
-			s.HeaderName = "Authorization"
-		}
-	case store.KindServer:
-		switch s.Protocol {
-		case "ssh", "mysql", "postgres", "postgresql", "redis":
-		default:
-			return fmt.Errorf("server protocol must be ssh, mysql, postgres or redis")
-		}
+	case store.KindSSH:
 		if s.Host == "" || s.ServerUser == "" {
-			return fmt.Errorf("server requires host and server_user")
+			return fmt.Errorf("ssh requires host and server_user")
 		}
 		if s.Password == "" && s.PrivateKey == "" && s.KeyPath == "" {
-			return fmt.Errorf("server requires password or private key")
+			return fmt.Errorf("ssh requires password or private key")
 		}
+	case store.KindDB:
+		switch s.Protocol {
+		case "mysql", "postgres", "postgresql":
+		default:
+			return fmt.Errorf("db protocol must be mysql or postgres")
+		}
+		if s.Host == "" || s.ServerUser == "" {
+			return fmt.Errorf("db requires host and server_user")
+		}
+		if s.Password == "" {
+			return fmt.Errorf("db requires a password")
+		}
+	case store.KindRedis:
+		if s.Host == "" {
+			return fmt.Errorf("redis requires host")
+		}
+		// The password stays optional: an unauthenticated Redis is common and
+		// the executor simply skips AUTH when there is none.
 	case store.KindEnvVar:
-		if s.Key == "" || s.Value == "" {
-			return fmt.Errorf("envvar requires key and value")
+		vars := s.EnvVars()
+		if len(vars) == 0 {
+			return fmt.Errorf("envvar requires at least one key and value")
+		}
+		for _, name := range s.EnvKeys() {
+			if !validEnvName(name) {
+				return fmt.Errorf("invalid environment variable name %q", name)
+			}
+			if vars[name] == "" {
+				return fmt.Errorf("environment variable %q has no value", name)
+			}
 		}
 	}
 	return nil
 }
+
+var envNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+func validEnvName(name string) bool { return envNamePattern.MatchString(name) }
 
 func (d *Daemon) doctor(req protocol.Request) protocol.Response {
 	st, err := os.Stat(d.dataDir)

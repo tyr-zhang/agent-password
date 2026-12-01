@@ -3,27 +3,49 @@
 // outside the unlocked daemon.
 package store
 
-import "time"
+import (
+	"sort"
+	"time"
+)
 
 type Kind string
 
 const (
 	KindWeb    Kind = "web"
-	KindAPIKey Kind = "apikey"
-	KindServer Kind = "server"
+	KindSSH    Kind = "ssh"
+	KindDB     Kind = "db"
+	KindRedis  Kind = "redis"
 	KindEnvVar Kind = "envvar"
+
+	// Removed kinds. Credentials written by an older version keep these
+	// values; they stay listable and removable, but no action accepts them.
+	KindLegacyServer Kind = "server"
+	KindLegacyAPIKey Kind = "apikey"
 )
 
 func ValidKind(k Kind) bool {
 	switch k {
-	case KindWeb, KindAPIKey, KindServer, KindEnvVar:
+	case KindWeb, KindSSH, KindDB, KindRedis, KindEnvVar:
 		return true
 	default:
 		return false
 	}
 }
 
-// Secret holds the fields for all four credential kinds. Only one shape is
+// RetiredKind reports a credential kind that older vaults may still contain,
+// together with the guidance an operator needs to replace it.
+func RetiredKind(k Kind) (string, bool) {
+	switch k {
+	case KindLegacyServer:
+		return "re-add it as `agent-pwd cred add ssh|db|redis <label>`", true
+	case KindLegacyAPIKey:
+		return "store the token in an envvar credential instead", true
+	default:
+		return "", false
+	}
+}
+
+// Secret holds the fields for all credential kinds. Only one shape is
 // populated per kind; the whole struct lives inside the encrypted body.
 type Secret struct {
 	// web
@@ -32,13 +54,8 @@ type Secret struct {
 	TOTPSeed string `json:"totp_seed,omitempty"`
 	URL      string `json:"url,omitempty"`
 
-	// apikey
-	BaseURL   string `json:"base_url,omitempty"`
-	HeaderName string `json:"header_name,omitempty"`
-	Token     string `json:"token,omitempty"`
-
-	// server
-	Protocol   string `json:"protocol,omitempty"` // ssh | mysql | postgres | redis
+	// ssh, db, redis
+	Protocol   string `json:"protocol,omitempty"` // db only: mysql | postgres
 	Host       string `json:"host,omitempty"`
 	Port       int    `json:"port,omitempty"`
 	ServerUser string `json:"server_user,omitempty"`
@@ -50,6 +67,35 @@ type Secret struct {
 	// environment variable
 	Key   string `json:"key,omitempty"`
 	Value string `json:"value,omitempty"`
+	// Vars holds any number of environment variables. Key/Value above is the
+	// legacy single-pair form and stays readable for vaults written before
+	// this field existed.
+	Vars map[string]string `json:"vars,omitempty"`
+}
+
+// EnvVars returns every environment variable this credential injects: the
+// legacy key/value pair first, then Vars, which wins on a name collision.
+func (s Secret) EnvVars() map[string]string {
+	out := make(map[string]string, len(s.Vars)+1)
+	if s.Key != "" {
+		out[s.Key] = s.Value
+	}
+	for k, v := range s.Vars {
+		out[k] = v
+	}
+	return out
+}
+
+// EnvKeys returns the names from EnvVars sorted, so injection order and
+// reported names are deterministic.
+func (s Secret) EnvKeys() []string {
+	vars := s.EnvVars()
+	out := make([]string, 0, len(vars))
+	for k := range vars {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // Credential metadata is safe to show; Secret is not.
@@ -88,7 +134,7 @@ type Rule struct {
 	ID        string `json:"id"`
 	CredPat   string `json:"cred_pattern"`
 	Action    string `json:"action"`
-	Condition string `json:"condition,omitempty"` // "", sql_readonly, http_readonly
+	Condition string `json:"condition,omitempty"` // "", sql_readonly
 	Decision  string `json:"decision"`            // allow | confirm | deny
 }
 

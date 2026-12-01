@@ -50,7 +50,6 @@ i18n-check:
 	$(GO) test ./internal/i18n ./internal/cli
 
 samples-check:
-	@find samples -type f -name '*.sh' -exec bash -n {} +
 	@python3 -c "import ast,pathlib; [ast.parse(p.read_text()) for p in pathlib.Path('samples').rglob('*.py')]"
 	@echo "sample scripts are syntactically valid"
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"sync"
 	"time"
@@ -101,13 +102,34 @@ func (e *Executor) Run(ctx context.Context, cred *store.Credential, action strin
 		return e.runSSH(ctx, cred, args)
 	case "sql":
 		return e.runSQL(ctx, cred, args)
-	case "api":
-		return e.runAPI(ctx, cred, args)
+	case "redis":
+		return e.runRedisAction(ctx, cred, args)
 	case "env":
 		return e.runEnv(ctx, cred, args)
 	case "fill.apply":
-		return e.ApplyFill(ctx, stringArg(args, "handle"), sessionID, peer, stringsArg(args, "argv"))
+		return e.ApplyFill(ctx, stringArg(args, "handle"), sessionID, peer, FillApply{
+			Argv:  stringsArg(args, "argv"),
+			Dir:   childDir(args),
+			NoEnv: boolArg(args, "no_env"),
+		})
 	default:
 		return nil, fmt.Errorf("%w: %s", ErrUnsupported, action)
 	}
+}
+
+// childDir resolves the working directory for a child process. The daemon is
+// started by launchd/systemd, so its own cwd is `/`; without this, a relative
+// command path like `./deploy.sh` or `samples/x.py` would resolve against the
+// daemon's directory instead of the one the caller typed the command in. An
+// unusable value is ignored rather than failing the action.
+func childDir(args map[string]any) string {
+	dir := stringArg(args, "cwd")
+	if dir == "" {
+		return ""
+	}
+	st, err := os.Stat(dir)
+	if err != nil || !st.IsDir() {
+		return ""
+	}
+	return dir
 }

@@ -183,14 +183,14 @@ func TestNoCommandOutputLeaksSecrets(t *testing.T) {
 
 	canaries := []string{
 		"web-canary-secret-9876",
-		"token-canary-secret-9876",
+		"db-canary-secret-9876",
 		"ssh-canary-secret-9876",
 		"env-canary-secret-9876",
 	}
 	adds := [][]string{
 		{"cred", "add", "web", "site", "--secret", `{"username":"alice","password":"` + canaries[0] + `"}`},
-		{"cred", "add", "apikey", "api", "--secret", `{"base_url":"http://127.0.0.1:1","token":"` + canaries[1] + `"}`},
-		{"cred", "add", "server", "host", "--secret", `{"protocol":"ssh","host":"127.0.0.1","server_user":"u","password":"` + canaries[2] + `"}`},
+		{"cred", "add", "db", "database", "--secret", `{"protocol":"mysql","host":"127.0.0.1","server_user":"u","password":"` + canaries[1] + `"}`},
+		{"cred", "add", "ssh", "host", "--secret", `{"host":"127.0.0.1","server_user":"u","password":"` + canaries[2] + `"}`},
 		{"cred", "add", "envvar", "env", "--secret", `{"key":"CANARY","value":"` + canaries[3] + `"}`},
 	}
 	var ids []string
@@ -205,7 +205,7 @@ func TestNoCommandOutputLeaksSecrets(t *testing.T) {
 	commands := [][]string{
 		{"status"}, {"cred", "list"}, {"cred", "show", ids[0]}, {"cred", "show", ids[2]},
 		{"policy", "list"}, {"audit", "tail"}, {"audit", "verify"}, {"doctor"}, {"docs"}, {"docs", "--lang", "zh-CN"},
-		{"fill", "--cred", ids[1], "--field", "token"},
+		{"fill", "--cred", ids[1], "--field", "password"},
 		{"fill", "apply", "--handle", handle, "--", "true"},
 		{"env", "run", "--cred", ids[3], "--", "true"},
 	}

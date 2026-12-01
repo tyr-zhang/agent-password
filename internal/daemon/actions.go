@@ -12,8 +12,8 @@ import (
 	"github.com/tyr-zhang/agent-password/internal/audit"
 	"github.com/tyr-zhang/agent-password/internal/executor"
 	"github.com/tyr-zhang/agent-password/internal/i18n"
-	"github.com/tyr-zhang/agent-password/internal/policy"
 	"github.com/tyr-zhang/agent-password/internal/platform"
+	"github.com/tyr-zhang/agent-password/internal/policy"
 	"github.com/tyr-zhang/agent-password/internal/protocol"
 	"github.com/tyr-zhang/agent-password/internal/store"
 )
@@ -27,7 +27,7 @@ func (d *Daemon) handleAction(req protocol.Request) protocol.Response {
 		return d.startAction(req, "fill", "fill.issue")
 	case "fill.apply":
 		return d.startAction(req, "fill", "fill.apply")
-	case "action.ssh", "action.sql", "action.api", "action.env":
+	case "action.ssh", "action.sql", "action.redis", "action.env":
 		action := strings.TrimPrefix(req.Op, "action.")
 		return d.startAction(req, action, action)
 	default:
@@ -35,8 +35,26 @@ func (d *Daemon) handleAction(req protocol.Request) protocol.Response {
 	}
 }
 
+// actionKind pins each credential-using action to the one kind it accepts. The
+// `fill` action is absent on purpose: a handle is issued per field and
+// `fill apply` carries no credential of its own.
+var actionKind = map[string]store.Kind{
+	"ssh":   store.KindSSH,
+	"sql":   store.KindDB,
+	"redis": store.KindRedis,
+	"env":   store.KindEnvVar,
+}
+
 func (d *Daemon) startAction(req protocol.Request, policyAction, execAction string) protocol.Response {
 	credID := argString(req.Args, "cred")
+	// Child processes must run where the caller typed the command, not in the
+	// daemon's own directory (`/` under launchd/systemd). The caller already
+	// reports its cwd for the audit trail; carry it into the action args so it
+	// survives a pending confirmation too.
+	if req.Args == nil {
+		req.Args = map[string]any{}
+	}
+	req.Args["cwd"] = req.Client.CWD
 	body, err := d.store.Body()
 	if err != nil {
 		return protocol.Fail(protocol.CodeInternal, err.Error())
@@ -52,10 +70,19 @@ func (d *Daemon) startAction(req protocol.Request, policyAction, execAction stri
 	if cred == nil {
 		return protocol.Fail(protocol.CodeNotFound, "credential not found")
 	}
-	ctx := policy.Context{
-		Method: argString(req.Args, "method"),
-		SQL:    argString(req.Args, "query"),
+	// A credential written by an older version can still be listed and removed,
+	// but no action accepts it; say what to re-add it as.
+	if guidance, retired := store.RetiredKind(cred.Kind); retired {
+		return protocol.Fail(protocol.CodeBadArgs,
+			fmt.Sprintf("credential kind %q is no longer supported; %s", cred.Kind, guidance))
 	}
+	// Reject a mismatched kind before the policy decision, so a pairing that can
+	// never succeed fails immediately instead of queuing a human confirmation.
+	if want, ok := actionKind[policyAction]; ok && cred.Kind != want {
+		return protocol.Fail(protocol.CodeBadArgs,
+			fmt.Sprintf("action %s requires a credential of kind %s, but %s is %s", policyAction, want, cred.Label, cred.Kind))
+	}
+	ctx := policy.Context{SQL: argString(req.Args, "query")}
 	dec := policy.Decide(body.Policies, cred, policyAction, ctx)
 	summary := d.redactor.Redact(fmt.Sprintf("%s/%s %s %s", cred.Kind, cred.Label,
 		policyAction, preview(argFirst(req.Args, "command", "query", "path", "argv"))))
@@ -80,7 +107,7 @@ func (d *Daemon) startAction(req protocol.Request, policyAction, execAction stri
 		return protocol.OK(map[string]any{
 			"status": "pending", "confirmation_id": p.id, "poll_token": p.pollToken,
 			"expires_at": p.expires.UTC().Format(time.RFC3339),
-			"reason": dec.Reason, "summary": summary,
+			"reason":     dec.Reason, "summary": summary,
 			"next": i18n.T(p.lang, "tell the human the confirmation_id and poll token; then run agent-pwd confirm result <id> --token <poll_token>"),
 		})
 	}
@@ -164,17 +191,23 @@ func (d *Daemon) execute(ctx context.Context, p *pending) (map[string]any, *prot
 	var result map[string]any
 	switch p.op {
 	case "fill.issue":
-		field := argString(p.args, "field")
-		if field == "" {
-			field = "password"
+		fields := argStrings(p.args, "fields")
+		if len(fields) == 0 {
+			if single := argString(p.args, "field"); single != "" {
+				fields = []string{single}
+			}
 		}
-		handle, expires, err := d.exec.IssueFill(cred, field, d.sess.StableID(), p.client.Name, d.cfg.FillTTL)
+		handle, issued, expires, err := d.exec.IssueFill(cred, fields, d.sess.StableID(), p.client.Name, d.cfg.FillTTL)
 		if err != nil {
 			return nil, errorResponse(err)
 		}
-		result = map[string]any{"handle": handle, "field": field,
+		result = map[string]any{"handle": handle, "fields": issued,
 			"expires_at": expires.UTC().Format(time.RFC3339),
-			"note": i18n.T(p.lang, "use agent-pwd fill apply --handle <handle> -- <command>; the value is never printed")}
+			"note":       i18n.T(p.lang, "use agent-pwd fill apply --handle <handle> -- <command>; the value is never printed")}
+		if len(issued) == 1 {
+			// Keep the original single-field response shape.
+			result["field"] = issued[0]
+		}
 	default:
 		result, err = d.exec.Run(ctx, cred, p.op, p.args, d.sess.StableID(), p.client.Name)
 		if err != nil {
@@ -231,7 +264,7 @@ func (d *Daemon) handleConfirm(req protocol.Request) protocol.Response {
 			"status": p.state, "confirmation_id": id, "action": p.policyAction,
 			"summary": p.summary, "nonce": hex.EncodeToString(p.nonce),
 			"expires_at": p.expires.UTC().Format(time.RFC3339),
-			"decision": p.decision.Decision,
+			"decision":   p.decision.Decision,
 		}
 		d.pending.mu.Unlock()
 		return protocol.OK(info)

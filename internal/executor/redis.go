@@ -13,6 +13,10 @@ import (
 	"github.com/tyr-zhang/agent-password/internal/store"
 )
 
+// redisReadCommands is the allowlist for the `redis` action. The default
+// policy allows that action without a read-only condition precisely because
+// this map rejects everything else — a future write path must come with its
+// own policy rule rather than inherit that allow.
 var redisReadCommands = map[string]bool{
 	"GET": true, "MGET": true, "HGET": true, "HGETALL": true, "HMGET": true,
 	"LRANGE": true, "LLEN": true, "SMEMBERS": true, "SISMEMBER": true,
@@ -20,8 +24,21 @@ var redisReadCommands = map[string]bool{
 	"EXISTS": true, "TYPE": true, "INFO": true, "DBSIZE": true,
 }
 
-// runRedis implements the `sql` action for redis credentials with a small
-// in-tree RESP2 client and a read-only command allowlist.
+// runRedisAction is the `redis` action entry point: it checks the credential
+// kind and hands the command to the RESP2 client below.
+func (e *Executor) runRedisAction(ctx context.Context, cred *store.Credential, args map[string]any) (map[string]any, error) {
+	if cred.Kind != store.KindRedis {
+		return nil, errors.New("executor: redis requires a redis credential")
+	}
+	command := stringArg(args, "query")
+	if command == "" {
+		return nil, errors.New("executor: empty redis command")
+	}
+	return e.runRedis(ctx, cred.Secret, command, stringsArg(args, "args"))
+}
+
+// runRedis talks RESP2 with a small in-tree client and a read-only command
+// allowlist.
 func (e *Executor) runRedis(ctx context.Context, s store.Secret, query string, binds []string) (map[string]any, error) {
 	if s.Host == "" {
 		return nil, errors.New("executor: redis credential has no host")

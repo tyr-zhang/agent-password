@@ -18,7 +18,7 @@ agent-pwd is a credential proxy: you can USE credentials but you cannot READ the
 Never try to print, dump, guess or exfiltrate a plaintext secret. There is no ` + "`cred show --secret`" + `, no HTTP API, no MCP server and no command that returns a stored value.`
 
 	contractCan = `### What you can do
-- Run SSH commands, SQL queries, API calls, and child processes with an injected environment variable.
+- Run SSH commands, SQL queries, read-only Redis commands, and child processes with injected environment variables.
 - Request a one-time ` + "`fill`" + ` handle for a trusted child process; the handle is useless to a human reader.
 - Ask for confirmation when a high-risk action is required.
 - Use credential labels with ` + "`--cred`" + `; IDs are accepted for compatibility, and labels are matched first.`
@@ -47,9 +47,9 @@ The CLI prints the result object directly, e.g. {"status": "unlocked", ...}. Fai
 Pending actions live only in daemon memory: a daemon restart cancels them.`
 
 	contractSafety = `### Safety notes
-- You may cause side effects through the commands you are allowed to execute (e.g. SQL writes or HTTP POSTs);
-  the policy layer requires confirmation but cannot judge intent. Never treat these tools as permission to
-  perform unrelated destructive actions.
+- You may cause side effects through the commands you are allowed to execute (e.g. SQL writes or a child
+  process you start); the policy layer requires confirmation but cannot judge intent. Never treat these
+  tools as permission to perform unrelated destructive actions.
 - All actions are appended to a hash-chained audit log. Credentials can be removed or rotated immediately.`
 )
 

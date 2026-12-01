@@ -88,3 +88,23 @@ func TestWrongPasswordDoesNotDecrypt(t *testing.T) {
 		t.Fatalf("vault permissions: %v %v", st, err)
 	}
 }
+
+func TestSecretEnvVarsMergeAndOrder(t *testing.T) {
+	legacy := Secret{Key: "ONLY", Value: "one"}
+	if got := legacy.EnvVars(); len(got) != 1 || got["ONLY"] != "one" {
+		t.Fatalf("legacy pair: %#v", got)
+	}
+	multi := Secret{Vars: map[string]string{"B_VAR": "two", "A_VAR": "one"}}
+	if keys := multi.EnvKeys(); len(keys) != 2 || keys[0] != "A_VAR" || keys[1] != "B_VAR" {
+		t.Fatalf("keys should be sorted: %#v", keys)
+	}
+	// Vars wins over the legacy pair on a name collision.
+	both := Secret{Key: "SHARED", Value: "legacy", Vars: map[string]string{"SHARED": "current", "EXTRA": "x"}}
+	got := both.EnvVars()
+	if got["SHARED"] != "current" || got["EXTRA"] != "x" || len(got) != 2 {
+		t.Fatalf("collision precedence: %#v", got)
+	}
+	if keys := (Secret{}).EnvKeys(); len(keys) != 0 {
+		t.Fatalf("empty secret should inject nothing: %#v", keys)
+	}
+}

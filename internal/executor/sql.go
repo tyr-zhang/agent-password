@@ -16,8 +16,8 @@ import (
 )
 
 func (e *Executor) runSQL(ctx context.Context, cred *store.Credential, args map[string]any) (map[string]any, error) {
-	if cred.Kind != store.KindServer {
-		return nil, errors.New("executor: sql requires a server credential")
+	if cred.Kind != store.KindDB {
+		return nil, errors.New("executor: sql requires a db credential")
 	}
 	s := cred.Secret
 	query := stringArg(args, "query")
@@ -30,8 +30,6 @@ func (e *Executor) runSQL(ctx context.Context, cred *store.Credential, args map[
 		params[i] = binds[i]
 	}
 	switch s.Protocol {
-	case "redis":
-		return e.runRedis(ctx, s, query, binds)
 	case "mysql":
 		return e.querySQL(ctx, "mysql", mysqlDSN(s), query, params)
 	case "postgres", "postgresql":

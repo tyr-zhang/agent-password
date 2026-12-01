@@ -14,15 +14,15 @@ func TestDefaultDecisionTable(t *testing.T) {
 		ctx    Context
 		want   string
 	}{
-		{store.KindServer, "ssh", Context{}, Allow},
-		{store.KindServer, "sql", Context{SQL: "SELECT 1"}, Allow},
-		{store.KindServer, "sql", Context{SQL: "SHOW TABLES"}, Allow},
-		{store.KindServer, "sql", Context{SQL: "DESCRIBE users"}, Allow},
-		{store.KindServer, "sql", Context{SQL: "INSERT INTO t VALUES (1)"}, Confirm},
-		{store.KindServer, "sql", Context{SQL: "WITH x AS (SELECT 1) SELECT * FROM x"}, Confirm},
-		{store.KindAPIKey, "api", Context{Method: "GET"}, Allow},
-		{store.KindAPIKey, "api", Context{Method: "HEAD"}, Allow},
-		{store.KindAPIKey, "api", Context{Method: "POST"}, Confirm},
+		{store.KindSSH, "ssh", Context{}, Allow},
+		{store.KindDB, "sql", Context{SQL: "SELECT 1"}, Allow},
+		{store.KindDB, "sql", Context{SQL: "SHOW TABLES"}, Allow},
+		{store.KindDB, "sql", Context{SQL: "DESCRIBE users"}, Allow},
+		{store.KindDB, "sql", Context{SQL: "INSERT INTO t VALUES (1)"}, Confirm},
+		{store.KindDB, "sql", Context{SQL: "WITH x AS (SELECT 1) SELECT * FROM x"}, Confirm},
+		{store.KindRedis, "redis", Context{SQL: "GET k"}, Allow},
+		{store.KindRedis, "sql", Context{SQL: "GET k"}, Confirm},
+		{store.KindDB, "redis", Context{SQL: "GET k"}, Confirm},
 		{store.KindWeb, "fill", Context{}, Allow},
 		{store.KindEnvVar, "env", Context{}, Allow},
 		{store.KindWeb, "ssh", Context{}, Confirm},
@@ -38,24 +38,24 @@ func TestDefaultDecisionTable(t *testing.T) {
 
 func TestHighRiskAndDenyPrecedence(t *testing.T) {
 	rules := DefaultRules()
-	high := &store.Credential{ID: "1", Kind: store.KindServer, RiskLevel: "high"}
+	high := &store.Credential{ID: "1", Kind: store.KindSSH, RiskLevel: "high"}
 	if got := Decide(rules, high, "ssh", Context{}); got.Decision != Confirm {
 		t.Fatalf("high-risk ssh: %+v", got)
 	}
 	deny := append([]store.Rule{{ID: "explicit", CredPat: "*", Action: "*", Decision: Deny}}, rules...)
-	if got := Decide(deny, &store.Credential{ID: "1", Kind: store.KindServer}, "ssh", Context{}); got.Decision != Deny {
+	if got := Decide(deny, &store.Credential{ID: "1", Kind: store.KindSSH}, "ssh", Context{}); got.Decision != Deny {
 		t.Fatalf("explicit deny: %+v", got)
 	}
 }
 
 func TestSQLReadOnlyTricks(t *testing.T) {
 	cases := map[string]bool{
-		"SELECT 1":                                true,
-		"  /* comment */ SELECT 1":                true,
-		"SELECT 1;":                               true,
-		"SELECT 1; DROP TABLE x":                  false,
-		"-- SELECT 1\nDELETE FROM x":              false,
-		"/* SELECT */ UPDATE x SET y=1":           false,
+		"SELECT 1":                                 true,
+		"  /* comment */ SELECT 1":                 true,
+		"SELECT 1;":                                true,
+		"SELECT 1; DROP TABLE x":                   false,
+		"-- SELECT 1\nDELETE FROM x":               false,
+		"/* SELECT */ UPDATE x SET y=1":            false,
 		"WITH cte AS (SELECT 1) SELECT * FROM cte": false,
 		"": false,
 	}

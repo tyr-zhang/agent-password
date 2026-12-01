@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -53,7 +54,7 @@ func init() {
 		Run:     simpleCall("status"),
 	})
 	register(&Command{
-		Name: "cred add", Group: "Management (human)", Syntax: "agent-pwd cred add <web|apikey|server|envvar> <label>",
+		Name: "cred add", Group: "Management (human)", Syntax: "agent-pwd cred add <web|ssh|db|redis|envvar> <label>",
 		Summary: "interactively add a credential; secret fields never enter shell history",
 		Flags: []Flag{
 			{Name: "secret", Summary: "optional JSON secret object (for automation only)"},
@@ -72,7 +73,7 @@ func init() {
 		Summary: "list credential metadata", Run: simpleCall("cred.list"),
 	})
 	register(&Command{
-		Name: "cred show", Group: "Management (human)", Syntax: "agent-pwd cred show <label|id>",
+		Name: "cred show", Group: "Management (human)", Syntax: "agent-pwd cred show <label/id>",
 		Summary: "show metadata only; there is no path that prints a secret",
 		Run: func(c *Context) int {
 			result, e := Call("cred.show", map[string]any{"id": c.Arg(0)})
@@ -80,7 +81,7 @@ func init() {
 		},
 	})
 	register(&Command{
-		Name: "cred rm", Group: "Management (human)", Syntax: "agent-pwd cred rm <label|id>",
+		Name: "cred rm", Group: "Management (human)", Syntax: "agent-pwd cred rm <label/id>",
 		Summary: "delete a credential",
 		Run: func(c *Context) int {
 			result, e := Call("cred.rm", map[string]any{"id": c.Arg(0)})
@@ -100,10 +101,10 @@ func init() {
 		Name: "policy add", Group: "Management (human)", Syntax: "agent-pwd policy add --cred-pattern '<glob>' --action '<glob>' --decision allow|confirm|deny",
 		Summary: "insert a policy rule at the front (new rules have highest priority)",
 		Flags: []Flag{
-			{Name: "cred-pattern", Summary: `credential glob, e.g. "apikey:*"`},
-			{Name: "action", Summary: `action glob: ssh|sql|api|fill|env|*`},
+			{Name: "cred-pattern", Summary: `credential glob, e.g. "db:*"`},
+			{Name: "action", Summary: `action glob: ssh|sql|redis|fill|env|*`},
 			{Name: "decision", Summary: "allow, confirm or deny"},
-			{Name: "condition", Summary: "optional: sql_readonly or http_readonly"},
+			{Name: "condition", Summary: "optional: sql_readonly"},
 			{Name: "id", Summary: "optional rule id"},
 		},
 		Run: func(c *Context) int {
@@ -281,7 +282,7 @@ func readLine(c *Context, prompt string, hidden bool) (string, error) {
 func cmdCredAdd(c *Context) int {
 	kind, label := c.Arg(0), c.Arg(1)
 	if !store.ValidKind(store.Kind(kind)) || label == "" {
-		return c.Fail(1, c.T("usage: cred add <web|apikey|server|envvar> <label>"))
+		return c.Fail(1, c.T("usage: cred add <web|ssh|db|redis|envvar> <label>"))
 	}
 	var secret store.Secret
 	if raw := c.String("secret", ""); raw != "" {
@@ -318,32 +319,42 @@ func promptSecret(c *Context, kind store.Kind) (store.Secret, error) {
 			hidden bool
 		}{{"username", &s.Username, false}, {"password", &s.Password, true},
 			{"totp_seed (optional)", &s.TOTPSeed, false}, {"url (optional)", &s.URL, false}}
-	case store.KindAPIKey:
+	case store.KindSSH:
 		fields = []struct {
 			name   string
 			target *string
 			hidden bool
-		}{{"base_url", &s.BaseURL, false}, {"header_name (default Authorization)", &s.HeaderName, false},
-			{"token", &s.Token, true}}
-	case store.KindServer:
-		fields = []struct {
-			name   string
-			target *string
-			hidden bool
-		}{{"protocol (ssh/mysql/postgres/redis)", &s.Protocol, false}, {"host", &s.Host, false},
+		}{{"host", &s.Host, false},
 			{"port (optional)", &portText, false},
 			{"server_user", &s.ServerUser, false},
 			{"password (or leave empty for key)", &s.Password, true},
 			{"private_key (optional)", &s.PrivateKey, true},
 			{"key_path (optional)", &s.KeyPath, false},
-			{"passphrase (optional)", &s.Passphrase, true},
-			{"database (optional)", &s.Database, false}}
-	case store.KindEnvVar:
+			{"passphrase (optional)", &s.Passphrase, true}}
+	case store.KindDB:
 		fields = []struct {
 			name   string
 			target *string
 			hidden bool
-		}{{"key", &s.Key, false}, {"value", &s.Value, true}}
+		}{{"protocol (mysql/postgres)", &s.Protocol, false}, {"host", &s.Host, false},
+			{"port (optional)", &portText, false},
+			{"server_user", &s.ServerUser, false},
+			{"password", &s.Password, true},
+			{"database (optional)", &s.Database, false}}
+	case store.KindRedis:
+		fields = []struct {
+			name   string
+			target *string
+			hidden bool
+		}{{"host", &s.Host, false},
+			{"port (optional)", &portText, false},
+			{"password (optional)", &s.Password, true}}
+	case store.KindEnvVar:
+		vars, err := promptEnvVars(c)
+		if err != nil {
+			return s, err
+		}
+		s.Vars = vars
 	}
 	for _, f := range fields {
 		v, err := readLine(c, c.T(f.name)+": ", f.hidden)
@@ -360,6 +371,45 @@ func promptSecret(c *Context, kind store.Kind) (store.Secret, error) {
 		s.Port = v
 	}
 	return s, nil
+}
+
+var envNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// promptEnvVars reads any number of KEY/VALUE pairs. Values are hidden, so no
+// secret reaches the shell history. An empty key ends the loop; the first pair
+// is required.
+func promptEnvVars(c *Context) (map[string]string, error) {
+	vars := map[string]string{}
+	for {
+		name, err := readLine(c, c.T("key (empty to finish)")+": ", false)
+		if err != nil {
+			return nil, err
+		}
+		name = strings.TrimSpace(name)
+		if name == "" {
+			if len(vars) == 0 {
+				return nil, fmt.Errorf("%s", c.T("envvar requires at least one key and value"))
+			}
+			return vars, nil
+		}
+		if !envNamePattern.MatchString(name) {
+			c.Warn(c.T("invalid environment variable name: %s", name))
+			continue
+		}
+		if _, exists := vars[name]; exists {
+			c.Warn(c.T("duplicate environment variable: %s", name))
+			continue
+		}
+		value, err := readLine(c, c.T("value")+": ", true)
+		if err != nil {
+			return nil, err
+		}
+		if value == "" {
+			c.Warn(c.T("environment variable %s has no value", name))
+			continue
+		}
+		vars[name] = value
+	}
 }
 
 func parsePort(text string) int {

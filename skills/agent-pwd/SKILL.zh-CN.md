@@ -1,6 +1,6 @@
 ---
 name: agent-pwd
-description: 通过 agent-pwd CLI 使用已存储的凭据执行动作（SSH、SQL、HTTP API、环境变量注入、网页填写），而绝不读取明文密钥。当任务需要 agent-pwd 中的密码、API token、SSH 密钥或环境变量，或需要通过代理登录网站、查询数据库、调用带认证的 API 时使用。
+description: 通过 agent-pwd CLI 使用已存储的凭据执行动作（SSH、SQL、Redis、环境变量注入、网页填写），而绝不读取明文密钥。当任务需要 agent-pwd 中的密码、API token、SSH 密钥或环境变量，或需要通过代理登录网站、查询数据库、执行需要密钥的命令时使用。
 ---
 
 # agent-pwd 技能
@@ -24,7 +24,7 @@ description: 通过 agent-pwd CLI 使用已存储的凭据执行动作（SSH、S
 ```bash
 agent-pwd status                  # daemon 是否运行并已解锁？
 agent-pwd cred list               # 只看元数据，找到 label
-agent-pwd <动作> --cred <label|id> ...
+agent-pwd <动作> --cred <label/id> ...
 ```
 
 动作命令默认输出 JSON。成功时直接打印结果对象；失败时打印 `{"ok":false,"error":{"code":N,"message":"..."}}`。
@@ -48,15 +48,15 @@ agent-pwd ssh exec --cred prod-db -- 'uptime'
 agent-pwd sql query --cred prod-mysql -- 'SELECT id, email FROM users LIMIT 10'
 agent-pwd sql query --cred prod-mysql -- 'SELECT * FROM users WHERE id = ?' --arg 42
 
-# HTTP API：token 由 daemon 注入，调用方不接触
-agent-pwd api call --cred github --method GET --path /user
-agent-pwd api call --cred github --method POST --path /repos/x/y/issues --body '{"title":"bug"}'
+# Redis：独立的动作和独立的凭据 kind，只读命令白名单
+agent-pwd redis cmd --cred cache -- 'GET session:42'
 
-# 环境变量注入子进程
+# 把凭据上的所有环境变量注入子进程
 agent-pwd env run --cred deploy-token -- ./deploy.sh
 
-# Redis：只读命令白名单
-agent-pwd sql query --cred cache -- 'GET session:42'
+# 没有 HTTP 动作：把 API token 存进 envvar 凭据，用 env run 交给 curl
+# （或任何客户端），也可以为可信脚本申请 fill 句柄。
+agent-pwd env run --cred openai-token -- ./call-api.sh
 ```
 
 `--insecure-host-key` 会关闭 SSH 主机密钥校验，仅用于测试；使用时须告知用户。
@@ -67,12 +67,18 @@ agent-pwd sql query --cred cache -- 'GET session:42'
 
 ```bash
 agent-pwd fill --cred github --field password
-# -> {"handle":"...","field":"password","expires_at":"...","note":"..."}
+# -> {"handle":"...","field":"password","fields":["password"],"expires_at":"...","note":"..."}
 
+agent-pwd fill apply --handle <handle> -- python3 login.py alice@example.com
+
+# 密码和当前 TOTP 一起给同一个子进程
+agent-pwd fill --cred github --field password --field totp
 agent-pwd fill apply --handle <handle> -- python3 login.py alice@example.com
 ```
 
-`fill apply` 通过 `AGENT_PWD_FILL` 和 stdin 将值注入子进程；脚本负责浏览器交互，`agent-pwd` 只提供密钥并对子进程输出脱敏。handle 60 秒过期且一次性。2FA 使用 `--field totp`，流程相同。
+`fill apply` 通过 `AGENT_PWD_FILL` 和 stdin 将值注入子进程；脚本负责浏览器交互，`agent-pwd` 只提供密钥并对子进程输出脱敏。handle 60 秒过期且一次性，每次运行都要重新申请。
+
+重复 `--field` 可以让一个 handle 携带多个值：子进程按字段读取 `AGENT_PWD_FILL_<NAME>`（如 `AGENT_PWD_FILL_PASSWORD`、`AGENT_PWD_FILL_TOTP`），同时 stdin 会给到一行 JSON。如果子进程能读 stdin，给 `fill apply` 加 `--no-env`，这样不会设置任何环境变量。
 
 ## 确认流程
 
