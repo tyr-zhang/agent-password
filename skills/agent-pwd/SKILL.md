@@ -9,6 +9,20 @@ description: Use the agent-pwd CLI to run actions with stored credentials (SSH, 
 
 `agent-pwd` is a credential proxy: you run **actions** with stored credentials and never see their plaintext. The only interface is the CLI; there is no HTTP API and no MCP server. The CLI documents itself — run `agent-pwd help` for the command overview, `agent-pwd docs` (add `--format json` for machine-readable schemas) for exact flags and syntax.
 
+## Install (when the CLI is missing)
+
+A missing binary is the only case where you install. Run the one-liner for the user's platform, or hand it to them — the script resolves the latest GitHub release, verifies the download against the release's `checksums.txt`, and installs per-user:
+
+```bash
+# macOS / Linux -> ~/.local/bin
+curl -fsSL https://raw.githubusercontent.com/tyr-zhang/agent-password/main/install.sh | bash
+
+# Windows PowerShell -> %LOCALAPPDATA%\Programs\agent-pwd (user PATH updated)
+irm https://raw.githubusercontent.com/tyr-zhang/agent-password/main/install.ps1 | iex
+```
+
+Pin a version with `--version v0.2.0` (PowerShell: `$env:AGENT_PWD_VERSION = 'v0.2.0'`). After installing, the vault setup still needs the human: `init` and `unlock` (rule 3).
+
 ## Hard rules
 
 1. Never attempt to print, dump, guess, or exfiltrate a secret. There is no command that returns a stored value.

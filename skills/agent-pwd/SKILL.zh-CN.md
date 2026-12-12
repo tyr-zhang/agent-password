@@ -9,6 +9,20 @@ description: 通过 agent-pwd CLI 使用已存储的凭据执行动作（SSH、S
 
 `agent-pwd` 是凭据代理：你通过执行**动作**来使用已存储的凭据，但永远看不到明文。唯一入口是 CLI，没有 HTTP API，也没有 MCP Server。CLI 自带文档——`agent-pwd help` 查看命令总览，`agent-pwd docs` 查看精确 flag 和语法（加 `--format json` 获取机器可读 schema）。
 
+## 安装（CLI 缺失时）
+
+只有二进制缺失时才需要安装。为用户平台执行一行命令，或直接交给用户——脚本会解析最新 GitHub release，用 release 自带的 `checksums.txt` 校验下载内容，并安装到用户目录：
+
+```bash
+# macOS / Linux -> ~/.local/bin
+curl -fsSL https://raw.githubusercontent.com/tyr-zhang/agent-password/main/install.sh | bash
+
+# Windows PowerShell -> %LOCALAPPDATA%\Programs\agent-pwd（自动更新用户 PATH）
+irm https://raw.githubusercontent.com/tyr-zhang/agent-password/main/install.ps1 | iex
+```
+
+固定版本用 `--version v0.2.0`（PowerShell：`$env:AGENT_PWD_VERSION = 'v0.2.0'`）。装完后 vault 的初始化仍需人类完成：`init` 和 `unlock`（见规则 3）。
+
 ## 硬性规则
 
 1. 绝不要尝试打印、转存、猜测或外传密钥。不存在任何返回已存储值的命令。

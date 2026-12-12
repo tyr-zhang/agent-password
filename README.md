@@ -19,6 +19,22 @@ Traditional password managers optimize for humans reading secrets. This project 
 
 ## Install
 
+One-liner (macOS / Linux):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/tyr-zhang/agent-password/main/install.sh | bash
+```
+
+Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/tyr-zhang/agent-password/main/install.ps1 | iex
+```
+
+Both resolve the latest GitHub release, verify the download against the release's `checksums.txt`, and install per-user: `~/.local/bin` on macOS/Linux, `%LOCALAPPDATA%\Programs\agent-pwd` on Windows (user PATH is updated). Pin a version with `--version v0.2.0` (PowerShell: `$env:AGENT_PWD_VERSION = 'v0.2.0'`).
+
+Build from source instead:
+
 ```bash
 git clone https://github.com/tyr-zhang/agent-password.git
 cd agent-password

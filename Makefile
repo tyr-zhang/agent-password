@@ -28,7 +28,7 @@ vet:
 
 cross:
 	@mkdir -p bin
-	@for target in "darwin arm64" "darwin amd64" "linux amd64" "windows amd64"; do \
+	@for target in "darwin arm64" "darwin amd64" "linux amd64" "linux arm64" "windows amd64"; do \
 		set -- $$target; \
 		echo "building $$1/$$2"; \
 		GOOS=$$1 GOARCH=$$2 $(GO) build -ldflags '$(LDFLAGS)' -o bin/agent-pwd-$$1-$$2 ./cmd/agent-pwd || exit 1; \
