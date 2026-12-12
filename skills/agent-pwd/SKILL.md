@@ -7,9 +7,7 @@ description: Use the agent-pwd CLI to run actions with stored credentials (SSH, 
 
 [简体中文](SKILL.zh-CN.md)
 
-`agent-pwd` is a credential proxy. It lets you **use** credentials but never **read** them. The only interface is the CLI; there is no HTTP API and no MCP server.
-
-Before acting, read the machine-readable contract with `agent-pwd docs --format json` if you need exact schemas. The full operator manual is in [`docs/manual.md`](../docs/manual.md).
+`agent-pwd` is a credential proxy: you run **actions** with stored credentials and never see their plaintext. The only interface is the CLI; there is no HTTP API and no MCP server. The CLI documents itself — run `agent-pwd help` for the command overview, `agent-pwd docs` (add `--format json` for machine-readable schemas) for exact flags and syntax.
 
 ## Hard rules
 
@@ -17,77 +15,47 @@ Before acting, read the machine-readable contract with `agent-pwd docs --format 
 2. `cred show` returns metadata only. Do not read `vault.dat`, backups, `audit.log`, daemon memory, or the IPC socket looking for keys.
 3. Do not start the daemon yourself unless the user explicitly asks. A missing daemon means exit code `20`; tell the user to run `agent-pwd daemon` or `agent-pwd service install`.
 4. Nothing pauses for a human mid-action: an unlocked vault runs what you ask for, including SQL writes and child processes. Run only what the user actually asked for, and prefer the narrowest command that does it.
-5. Use credential **labels** in `--cred`; they are the primary key and are matched before IDs. Legacy `cred_...` IDs still work. Adding a credential with an existing label overwrites it.
-6. One daemon can hold several vaults. Commands address `default` unless the user names another one; pass `--vault <name>` on every command when they do, and run `agent-pwd vault list` if you are unsure which exist. Nothing crosses vaults: a credential or a fill handle belongs to exactly one.
 
-## Standard workflow
+## Workflow
 
-```bash
-agent-pwd status                  # is the daemon running and unlocked?
-agent-pwd cred list               # metadata only — find the label
-agent-pwd <action> --cred <label/id> ...
-```
+1. **Address the vault.** One daemon can hold several vaults; commands act on `default` unless the user names one. If the user names a vault — or you are unsure which exist — run `agent-pwd vault list` first, then pass `--vault <name>` on **every** command, including `status` and `cred list`. Nothing crosses vaults: a credential or a fill handle belongs to exactly one.
+2. `agent-pwd status` — confirm the daemon is running and that vault is unlocked.
+3. `agent-pwd cred list` — metadata only; find the label that fits the task. Labels are the primary key for `--cred`, matched before legacy `cred_...` IDs; re-adding an existing label overwrites that credential.
+4. Run the narrowest action for what the user asked (rule 4), then parse the JSON result. Failures print `{"ok":false,"error":{"code":N,"message":"..."}}`.
 
-All action commands emit JSON by default. A successful result is printed directly; failures print `{"ok":false,"error":{"code":N,"message":"..."}}`.
-
-| Exit | Meaning | What to do |
+| Exit | Meaning | Next action |
 |---|---|---|
 | 0 | success | parse the result |
-| 20 | locked / daemon absent | ask the human to start the daemon and `agent-pwd unlock` |
+| 20 | locked / daemon absent | ask the human to start the daemon and `agent-pwd unlock`; do not retry |
 | 40 | credential not found | check `cred list` for the correct label |
 | 1 | other error | report `error.message` |
 
-## Action commands
+## Actions
+
+One action per credential kind — pick the one that matches the task:
 
 ```bash
-# SSH: run a remote command
-agent-pwd ssh exec --cred prod-db -- 'uptime'
-
-# SQL: reads and writes both execute immediately
-agent-pwd sql query --cred prod-mysql -- 'SELECT id, email FROM users LIMIT 10'
-agent-pwd sql query --cred prod-mysql -- 'SELECT * FROM users WHERE id = ?' --arg 42
-
-# Redis: its own action and its own credential kind, read-only allowlist
-agent-pwd redis cmd --cred cache -- 'GET session:42'
-
-# Environment variables injected into a child process (all variables on the credential)
-agent-pwd env run --cred deploy-token -- ./deploy.sh
-
-# No HTTP action exists: store an API token in an envvar credential and give it
-# to curl (or any client) through env run, or a fill handle for a trusted script.
-agent-pwd env run --cred openai-token -- ./call-api.sh
+agent-pwd ssh exec --cred prod-db -- 'uptime'          # run a command on a remote server
+agent-pwd sql query --cred prod-mysql -- 'SELECT id FROM users WHERE id = ?' --arg 42
+                                                       # read or write MySQL/Postgres; writes run immediately
+agent-pwd redis cmd --cred cache -- 'GET session:42'   # read-only Redis command (allowlist)
+agent-pwd env run --cred deploy-token -- ./deploy.sh   # inject all of the credential's env vars into a child process
 ```
 
-`--insecure-host-key` disables SSH host-key verification; use it only for tests and tell the user when you do.
+There is no HTTP action: store an API token in an envvar credential and hand it to curl (or any client) through `env run`. `--insecure-host-key` disables SSH host-key verification; use it only for tests and tell the user when you do.
 
-## Web login with `fill`
+## Fill a password or TOTP (`fill`)
 
-Never ask for a password. Request a one-shot handle and pass it to a trusted automation script:
+Never ask the human for a password. Issue a one-shot handle and hand it to a trusted automation script:
 
 ```bash
-agent-pwd fill --cred github --field password
-# -> {"handle":"...","field":"password","fields":["password"],"expires_at":"...","note":"..."}
-
-agent-pwd fill apply --handle <handle> -- python3 login.py alice@example.com
-
-# password and the current TOTP code in one child process
 agent-pwd fill --cred github --field password --field totp
 agent-pwd fill apply --handle <handle> -- python3 login.py alice@example.com
 ```
 
-`fill apply` injects the value into the child process through `AGENT_PWD_FILL` and stdin. The script owns the browser interaction; `agent-pwd` only supplies the secret and redacts all child output. Handles expire in 60 seconds and are single-use, so issue a new one for every run.
+`fill apply` injects the values through `AGENT_PWD_FILL_<NAME>` per field (e.g. `AGENT_PWD_FILL_PASSWORD`) plus one line of JSON on stdin; the script owns the browser interaction and all child output is redacted. Handles expire in 60 seconds and are single-use — issue a new one for every run. Add `--no-env` when the child reads stdin instead.
 
-Repeat `--field` to carry several values in one handle: the child then reads `AGENT_PWD_FILL_<NAME>` per field (`AGENT_PWD_FILL_PASSWORD`, `AGENT_PWD_FILL_TOTP`) and gets one line of JSON on stdin. Add `--no-env` to `fill apply` when the child can read stdin instead — no environment variable is set then.
+## Output conventions
 
-## Language and output
-
-- `agent-pwd --lang en|zh-CN docs` selects documentation language; `AGENT_PWD_LANG` is the fallback.
 - JSON keys, enums, error codes, exit codes, command names, and flags are never translated.
 - Use `--human` only when a human explicitly asks for readable text.
-
-## Related documents
-
-- AI contract: [`docs/contract.md`](../docs/contract.md)
-- Operator manual: [`docs/manual.md`](../docs/manual.md)
-- i18n guide: [`docs/i18n.md`](../docs/i18n.md)
-- Security policy: [`SECURITY.md`](../SECURITY.md)
