@@ -496,14 +496,6 @@ func TestCredVerifyAnswersOneRequestAtATime(t *testing.T) {
 func TestCredVerifyUnlockClearsBackoff(t *testing.T) {
 	d := newTestDaemon(t)
 	v := initVault(t, d, "", "pass-verify")
-	// The vault locks by itself after a short idle time, rather than through
-	// `lock` followed at once by `unlock`: a lock reaches the store through a
-	// callback of its own, which may land after the next unlock.
-	v.sess = session.New(session.Config{IdleTimeout: 300 * time.Millisecond, HardTimeout: time.Hour})
-	v.sess.OnLock(func() { v.store.Lock(); v.redactor.Reset() })
-	if resp := d.dispatch(protocol.Request{Op: "unlock", Args: map[string]any{"password": "pass-verify"}}); !resp.OK {
-		t.Fatalf("unlock: %+v", resp.Error)
-	}
 	addTyped(t, d, "", "web", "site", map[string]any{"username": siteUser, "password": sitePassword})
 
 	wrong := map[string]string{"username": siteUser, "password": typed}
@@ -514,12 +506,13 @@ func TestCredVerifyUnlockClearsBackoff(t *testing.T) {
 	if v.sess.VerifyBackoff() == 0 {
 		t.Fatal("mismatch did not start a backoff")
 	}
-	// The idle timeout is noticed on the next use; the lock reaches the store
-	// through the callback.
-	for v.store.IsUnlocked() {
-		v.sess.IsUnlocked()
-		time.Sleep(5 * time.Millisecond)
-	}
+	// A lock reaches the store through a callback that runs on its own, so
+	// wait for that callback before the vault is opened again; an unlock in
+	// between would be undone by it.
+	landed := make(chan struct{}, 1)
+	v.sess.OnLock(func() { v.store.Lock(); v.redactor.Reset(); landed <- struct{}{} })
+	d.dispatch(protocol.Request{Op: "lock"})
+	<-landed
 	if resp := verify(d, "", "site", "", right); resp.OK || resp.Error.Code != protocol.CodeLocked {
 		t.Fatalf("verify on a locked vault: %+v", resp)
 	}
