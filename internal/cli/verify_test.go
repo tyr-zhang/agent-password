@@ -2,22 +2,17 @@ package cli
 
 import (
 	"bytes"
-	"context"
 	"errors"
-	"os"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/tyr-zhang/agent-password/internal/daemon"
-	"github.com/tyr-zhang/agent-password/internal/platform"
+	"github.com/tyr-zhang/agent-password/internal/protocol"
 )
 
 const (
-	verifyMaster = "cli-verify-master-pass"
-	verifySite   = "cli-verify-site-canary-4321"
-	verifyToken  = "cli-verify-token-canary-5555"
-	verifyTyped  = "cli-verify-typed-value-8765"
+	verifySite  = "cli-verify-site-canary-4321"
+	verifyToken = "cli-verify-token-canary-5555"
+	verifyTyped = "cli-verify-typed-value-8765"
 )
 
 // fakeTerminal controls what `cred verify` finds on standard input: with
@@ -32,61 +27,41 @@ func fakeTerminal(t *testing.T, isTerminal bool, typed string, readErr error) {
 	readHiddenLine = func() ([]byte, error) { return []byte(typed), readErr }
 }
 
-// runCLI executes one command line against whatever daemon is listening.
+type daemonAnswer func(op string, args map[string]any) (map[string]any, *CallError)
+
+// stubDaemon stands in for the daemon behind `cred verify`: it answers each
+// request from answer and counts the requests that reach it. No test in this
+// package starts a real daemon (see callDaemon).
+func stubDaemon(t *testing.T, answer daemonAnswer) *int {
+	t.Helper()
+	calls := new(int)
+	transport := callDaemon
+	t.Cleanup(func() { callDaemon = transport })
+	callDaemon = func(op string, args map[string]any) (map[string]any, *CallError) {
+		*calls++
+		return answer(op, args)
+	}
+	// Should the stub ever be bypassed, point the CLI at an empty directory
+	// rather than at this user's real daemon.
+	t.Setenv("AGENT_PWD_HOME", t.TempDir())
+	return calls
+}
+
+func answered(result map[string]any) daemonAnswer {
+	return func(string, map[string]any) (map[string]any, *CallError) { return result, nil }
+}
+
+func refused(code, message string, retryAfter int) daemonAnswer {
+	return func(string, map[string]any) (map[string]any, *CallError) {
+		return nil, &CallError{Code: code, Message: message, RetryAfter: retryAfter}
+	}
+}
+
+// runCLI executes one command line. Standard input is faked separately.
 func runCLI(args ...string) (code int, out, errOut string) {
 	var stdout, stderr bytes.Buffer
 	code = Execute(args, &stdout, &stderr)
 	return code, stdout.String(), stderr.String()
-}
-
-func mustRunCLI(t *testing.T, args ...string) {
-	t.Helper()
-	if code, out, errOut := runCLI(args...); code != 0 {
-		t.Fatalf("%v exited %d: %s %s", args, code, out, errOut)
-	}
-}
-
-// startDaemon runs a real daemon over a scratch data directory, so the CLI
-// is exercised against the protocol and handlers that ship.
-func startDaemon(t *testing.T) {
-	t.Helper()
-	// The home is kept short on purpose. Once "<home>/agent-pwd.sock" passes
-	// 100 bytes, platform falls back to one socket directory shared by every
-	// daemon of this user, and this daemon would collide with the one the
-	// integration tests start while both test binaries run in parallel.
-	home, err := os.MkdirTemp("", "ap")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(home) })
-	t.Setenv("AGENT_PWD_HOME", home)
-	d, err := daemon.New(daemon.DefaultConfig())
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- d.Run(ctx) }()
-	t.Cleanup(func() {
-		cancel()
-		select {
-		case <-done:
-		case <-time.After(3 * time.Second):
-			t.Error("daemon did not stop")
-		}
-	})
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		conn, err := platform.Current().Dial()
-		if err == nil {
-			conn.Close()
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("daemon did not come up")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
 }
 
 // assertClean fails if text carries any of the secrets.
@@ -99,29 +74,40 @@ func assertClean(t *testing.T, where, text string, secrets ...string) {
 	}
 }
 
+var (
+	matchAnswer = answered(map[string]any{"match": true})
+	mismatch    = map[string]any{"match": false, "retry_after": 1}
+)
+
 // TestCredVerifyRefusesWithoutATerminal covers the only input path of
 // `cred verify`: without a terminal nothing is read, so no value can be
 // piped or scripted into the comparison.
 func TestCredVerifyRefusesWithoutATerminal(t *testing.T) {
-	t.Setenv("AGENT_PWD_HOME", t.TempDir())
+	calls := stubDaemon(t, nil)
 	fakeTerminal(t, false, "", nil)
 	for _, tc := range []struct{ lang, message string }{
 		{"en", "cred verify needs a terminal"},
 		{"zh-CN", "cred verify 需要终端"},
 	} {
 		code, out, _ := runCLI("--lang", tc.lang, "cred", "verify", "github")
-		// Exit 1 with the refusal; exit 20 would mean the daemon was asked.
+		// Exit 1 with the refusal; the daemon was never asked.
 		if code != 1 || !strings.Contains(out, tc.message) {
 			t.Fatalf("%s: exit %d: %s", tc.lang, code, out)
 		}
 	}
+	if *calls != 0 {
+		t.Fatalf("the daemon was asked %d times without a terminal", *calls)
+	}
 }
 
 func TestCredVerifyNeedsALabel(t *testing.T) {
-	t.Setenv("AGENT_PWD_HOME", t.TempDir())
+	calls := stubDaemon(t, nil)
 	// The usage text is inside JSON, where < and > are escaped.
 	if code, out, _ := runCLI("cred", "verify"); code != 1 || !strings.Contains(out, "usage: cred verify") {
 		t.Fatalf("exit %d: %s", code, out)
+	}
+	if *calls != 0 {
+		t.Fatal("the daemon was asked without a label")
 	}
 }
 
@@ -156,95 +142,136 @@ func TestCredVerifyFlags(t *testing.T) {
 	}
 }
 
-func TestCredVerifyThroughTheDaemon(t *testing.T) {
-	startDaemon(t)
-	mustRunCLI(t, "init", "--password", verifyMaster)
-	mustRunCLI(t, "unlock", "--password", verifyMaster)
-	mustRunCLI(t, "cred", "add", "web", "site",
-		"--secret", `{"username":"alice","password":"`+verifySite+`"}`)
-	mustRunCLI(t, "cred", "add", "envvar", "deploy",
-		"--secret", `{"vars":{"DEPLOY_TOKEN":"`+verifyToken+`","OTHER":"other-value"}}`)
-
-	// A match is the result object and exit 0. The prompt names the label
-	// and nothing typed is echoed.
-	fakeTerminal(t, true, verifySite, nil)
-	code, out, errOut := runCLI("cred", "verify", "site")
-	if code != 0 || !strings.Contains(out, `"match": true`) {
-		t.Fatalf("match: exit %d stdout %q", code, out)
-	}
-	if !strings.Contains(errOut, "value to compare for site:") || strings.Contains(errOut, verifySite) {
-		t.Fatalf("prompt: %q", errOut)
-	}
-	assertClean(t, "match", out, verifySite)
-
-	// A variable is named with --field; with two variables none is implied.
-	fakeTerminal(t, true, verifyToken, nil)
-	if code, out, _ := runCLI("cred", "verify", "deploy", "--field", "DEPLOY_TOKEN"); code != 0 || !strings.Contains(out, `"match": true`) {
-		t.Fatalf("variable: exit %d: %s", code, out)
-	}
-	assertClean(t, "variable", out, verifyToken)
-	fakeTerminal(t, true, verifyToken, nil)
-	if code, out, _ := runCLI("cred", "verify", "deploy"); code != 1 || !strings.Contains(out, "use --field") {
-		t.Fatalf("variable without --field: exit %d: %s", code, out)
-	}
-
-	// An empty line, an unreadable terminal or an unknown label ends the
-	// command before or after the comparison, never inside it.
-	for _, read := range []struct {
-		typed string
-		err   error
-		want  string
+// TestCredVerifySendsWhatWasTyped pins the request: the label, the typed
+// value, and a field only when one was named.
+func TestCredVerifySendsWhatWasTyped(t *testing.T) {
+	var gotOp string
+	var gotArgs map[string]any
+	calls := stubDaemon(t, func(op string, args map[string]any) (map[string]any, *CallError) {
+		gotOp, gotArgs = op, args
+		return map[string]any{"match": true}, nil
+	})
+	for _, tc := range []struct {
+		args  []string
+		field string
 	}{
-		{"", nil, "no value entered"},
-		{"", errors.New("io error"), "could not read the value"},
+		{[]string{"site"}, ""},
+		{[]string{"site", "--field", "password"}, "password"},
+		{[]string{"deploy", "--field", "DEPLOY_TOKEN"}, "DEPLOY_TOKEN"},
 	} {
-		fakeTerminal(t, true, read.typed, read.err)
-		if code, out, _ := runCLI("cred", "verify", "site"); code != 1 || !strings.Contains(out, read.want) {
-			t.Fatalf("%s: exit %d: %s", read.want, code, out)
+		fakeTerminal(t, true, verifyToken, nil)
+		if code, out, _ := runCLI(append([]string{"cred", "verify"}, tc.args...)...); code != 0 || !strings.Contains(out, `"match": true`) {
+			t.Fatalf("%v: exit %d: %s", tc.args, code, out)
+		}
+		if gotOp != "cred.verify" || gotArgs["id"] != tc.args[0] || gotArgs["value"] != verifyToken {
+			t.Fatalf("%v reached the daemon as %s %v", tc.args, gotOp, gotArgs)
+		}
+		field, sent := gotArgs["field"]
+		if sent != (tc.field != "") || (sent && field != tc.field) {
+			t.Fatalf("%v sent field %v (present: %v), want %q", tc.args, field, sent, tc.field)
 		}
 	}
-	fakeTerminal(t, true, verifySite, nil)
-	if code, out, _ := runCLI("cred", "verify", "no-such-credential"); code != 40 {
-		t.Fatalf("unknown credential: exit %d: %s", code, out)
+	if *calls != 3 {
+		t.Fatalf("the daemon was asked %d times, want 3", *calls)
 	}
+}
 
-	// A mismatch is still a complete answer: the result object is printed
-	// and the exit code is non-zero.
-	fakeTerminal(t, true, verifyTyped, nil)
-	code, out, errOut = runCLI("cred", "verify", "site", "--field", "password")
-	if code != 1 || !strings.Contains(out, `"match": false`) || !strings.Contains(out, `"retry_after": 1`) {
-		t.Fatalf("mismatch: exit %d stdout %q stderr %q", code, out, errOut)
+// TestCredVerifyRendersEveryAnswer covers how each kind of daemon answer
+// reaches the person at the terminal, and that none of them carries the
+// typed value.
+func TestCredVerifyRendersEveryAnswer(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		answer daemonAnswer
+		typed  string
+		human  bool
+		code   int
+		out    []string // must appear on stdout
+		stderr []string // must appear on stderr
+		absent string   // must appear nowhere
+	}{
+		{"match", matchAnswer, verifySite, false, 0,
+			[]string{`"match": true`}, []string{"value to compare for site:"}, verifySite},
+		{"match in --human", matchAnswer, verifySite, true, 0,
+			[]string{"match: true"}, []string{"value to compare for site:"}, verifySite},
+		{"mismatch", answered(mismatch), verifyTyped, false, 1,
+			[]string{`"match": false`, `"retry_after": 1`}, []string{"value to compare for site:"}, verifyTyped},
+		{"mismatch in --human", answered(mismatch), verifyTyped, true, 1,
+			[]string{"match: false", "retry_after: 1"}, []string{"value to compare for site:"}, verifyTyped},
+		{"waiting after a mismatch", refused(protocol.CodeMismatch, "too many failed attempts; retry in 1s", 1), verifySite, false, 1,
+			[]string{`"code": 1`, "too many failed attempts"}, nil, "match"},
+		{"waiting after a mismatch in --human", refused(protocol.CodeMismatch, "too many failed attempts; retry in 1s", 1), verifySite, true, 1,
+			nil, []string{"too many failed attempts", "retry after 1s"}, "match"},
+		{"unknown credential", refused(protocol.CodeNotFound, "credential not found", 0), verifyTyped, false, 40,
+			[]string{`"code": 40`, "credential not found"}, nil, "match"},
+		{"locked vault", refused(protocol.CodeLocked, `vault "default" is locked`, 0), verifyTyped, false, 20,
+			[]string{`"code": 20`, "is locked"}, nil, "match"},
+		{"an answer with no match bit is not a match", answered(map[string]any{}), verifySite, false, 1, nil, nil, "match"},
+		{"no answer at all", answered(nil), verifySite, false, 1, nil, nil, verifySite},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stubDaemon(t, tc.answer)
+			fakeTerminal(t, true, tc.typed, nil)
+			args := []string{"cred", "verify", "site"}
+			if tc.human {
+				args = append(args, "--human")
+			}
+			code, out, errOut := runCLI(args...)
+			if code != tc.code {
+				t.Fatalf("exit %d, want %d: %s %s", code, tc.code, out, errOut)
+			}
+			for _, want := range tc.out {
+				if !strings.Contains(out, want) {
+					t.Errorf("stdout lacks %q: %s", want, out)
+				}
+			}
+			for _, want := range tc.stderr {
+				if !strings.Contains(errOut, want) {
+					t.Errorf("stderr lacks %q: %s", want, errOut)
+				}
+			}
+			// The prompt may name the label, but no path may carry a value.
+			if tc.absent != "" && strings.Contains(out+errOut, tc.absent) {
+				t.Errorf("output carries %q: %s %s", tc.absent, out, errOut)
+			}
+			if tc.typed != "" && tc.typed != tc.absent && strings.Contains(out+errOut, tc.typed) {
+				t.Errorf("output carries the typed value: %s %s", out, errOut)
+			}
+		})
 	}
-	assertClean(t, "mismatch", out+errOut, verifySite, verifyTyped)
+}
 
-	// The wait applies to the right value too, and is reported as a failure
-	// to run rather than as another answer.
+func TestCredVerifyPromptIsTranslated(t *testing.T) {
+	stubDaemon(t, matchAnswer)
 	fakeTerminal(t, true, verifySite, nil)
-	if code, out, _ := runCLI("cred", "verify", "site"); code != 1 || !strings.Contains(out, `"code": 1`) ||
-		!strings.Contains(out, "too many failed attempts") || strings.Contains(out, "match") {
-		t.Fatalf("backoff: exit %d stdout %q", code, out)
+	if code, _, errOut := runCLI("--lang", "zh-CN", "cred", "verify", "site"); code != 0 ||
+		!strings.Contains(errOut, "输入 site 的待比较值：") || strings.Contains(errOut, verifySite) {
+		t.Fatalf("exit %d: %q", code, errOut)
 	}
-	fakeTerminal(t, true, verifySite, nil)
-	// `--human` follows the command; only --lang and --vault may precede it.
-	if code, _, errOut := runCLI("cred", "verify", "site", "--human"); code != 1 || !strings.Contains(errOut, "retry after") {
-		t.Fatalf("backoff in --human: exit %d stderr %q", code, errOut)
-	}
+}
 
-	// The audit trail holds what happened, not what was compared.
-	tailCode, tail, _ := runCLI("audit", "tail", "--n", "50")
-	assertClean(t, "audit tail", tail, verifySite, verifyTyped, verifyToken, verifyMaster)
-	if tailCode != 0 {
-		t.Fatalf("audit tail: exit %d: %s", tailCode, tail)
-	}
-	for _, want := range []string{`"action": "verify"`, `"outcome": "match"`, `"outcome": "mismatch"`} {
-		if !strings.Contains(tail, want) {
-			t.Fatalf("audit tail lacks %s: %s", want, tail)
-		}
-	}
-
-	mustRunCLI(t, "lock")
-	fakeTerminal(t, true, verifySite, nil)
-	if code, out, _ := runCLI("cred", "verify", "site"); code != 20 {
-		t.Fatalf("locked vault: exit %d: %s", code, out)
+// An empty line, an unreadable terminal or a missing terminal ends the
+// command before the comparison; the daemon is never asked.
+func TestCredVerifyStopsBeforeAskingWhenNothingWasTyped(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		isTerminal bool
+		readErr    error
+		want       string
+	}{
+		{"empty line", true, nil, "no value entered"},
+		{"unreadable terminal", true, errors.New("io error"), "could not read the value"},
+		{"no terminal", false, nil, "cred verify needs a terminal"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := stubDaemon(t, nil)
+			fakeTerminal(t, tc.isTerminal, "", tc.readErr)
+			if code, out, _ := runCLI("cred", "verify", "site"); code != 1 || !strings.Contains(out, tc.want) {
+				t.Fatalf("exit %d, want %q: %s", code, tc.want, out)
+			}
+			if *calls != 0 {
+				t.Fatalf("the daemon was asked %d times", *calls)
+			}
+		})
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/tyr-zhang/agent-password/internal/cli"
 	"github.com/tyr-zhang/agent-password/internal/daemon"
 	"github.com/tyr-zhang/agent-password/internal/platform"
+	"github.com/tyr-zhang/agent-password/internal/protocol"
 )
 
 const (
@@ -444,5 +445,92 @@ func TestTwoVaultsThroughCLI(t *testing.T) {
 	// Audit chains verify independently.
 	for _, vault := range []string{"alpha", "beta"} {
 		mustRun(t, "audit", "verify", "--vault", vault)
+	}
+}
+
+// TestCredVerifyThroughIPC drives `cred verify` from the CLI into the daemon
+// over the real socket, through Call: the transport the command uses. A
+// terminal cannot be faked from outside the cli package, so the terminal
+// gate and the rendering of answers are covered there, without a daemon.
+func TestCredVerifyThroughIPC(t *testing.T) {
+	home := t.TempDir()
+	if err := os.Chmod(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AGENT_PWD_HOME", home)
+	mustRun(t, "init", "--password", master)
+	ctx, cancel := context.WithCancel(context.Background())
+	d, err := daemon.New(daemon.DefaultConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- d.Run(ctx) }()
+	waitForDaemon(t)
+	defer func() {
+		cancel()
+		<-done
+	}()
+	mustRun(t, "unlock", "--password", master)
+
+	const (
+		sitePass = "ipc-site-canary-8642"
+		token    = "ipc-token-canary-9753"
+		typed    = "ipc-typed-value-1357"
+	)
+	mustRun(t, "cred", "add", "web", "site",
+		"--secret", `{"username":"alice","password":"`+sitePass+`"}`)
+	mustRun(t, "cred", "add", "envvar", "deploy",
+		"--secret", `{"vars":{"DEPLOY_TOKEN":"`+token+`","OTHER":"x"}}`)
+
+	// A match carries the one bit and nothing else.
+	res, cerr := cli.Call("cred.verify", map[string]any{"id": "site", "value": sitePass})
+	if cerr != nil || res["match"] != true || len(res) != 1 {
+		t.Fatalf("match: %+v %v", res, cerr)
+	}
+	res, cerr = cli.Call("cred.verify", map[string]any{"id": "deploy", "field": "DEPLOY_TOKEN", "value": token})
+	if cerr != nil || res["match"] != true || len(res) != 1 {
+		t.Fatalf("variable: %+v %v", res, cerr)
+	}
+
+	// A request that names nothing comparable is refused without an attempt.
+	if _, cerr = cli.Call("cred.verify", map[string]any{"id": "deploy", "value": token}); cerr == nil ||
+		cerr.Code != protocol.CodeBadArgs {
+		t.Fatalf("two variables, none named: %v", cerr)
+	}
+	if _, cerr = cli.Call("cred.verify", map[string]any{"id": "missing", "value": typed}); cerr == nil ||
+		cerr.Code != protocol.CodeNotFound {
+		t.Fatalf("unknown credential: %v", cerr)
+	}
+
+	// A mismatch is an answer. The wait that follows holds the right value too.
+	res, cerr = cli.Call("cred.verify", map[string]any{"id": "site", "value": typed})
+	if cerr != nil || res["match"] != false || res["retry_after"] != float64(1) {
+		t.Fatalf("mismatch: %+v %v", res, cerr)
+	}
+	if _, cerr = cli.Call("cred.verify", map[string]any{"id": "site", "value": sitePass}); cerr == nil ||
+		cerr.Code != protocol.CodeMismatch || cerr.RetryAfter < 1 {
+		t.Fatalf("the wait let a request through: %v", cerr)
+	}
+
+	// A locked vault answers before any comparison.
+	mustRun(t, "lock")
+	if _, cerr = cli.Call("cred.verify", map[string]any{"id": "site", "value": sitePass}); cerr == nil ||
+		cerr.Code != protocol.CodeLocked {
+		t.Fatalf("locked vault: %v", cerr)
+	}
+
+	// The audit trail holds what happened, not what was compared.
+	mustRun(t, "unlock", "--password", master)
+	trail := mustJSON(mustRun(t, "audit", "tail", "--n", "50"))
+	for _, secret := range []string{sitePass, token, typed, master} {
+		if strings.Contains(trail, secret) {
+			t.Fatalf("audit tail leaked %q: %s", secret, trail)
+		}
+	}
+	for _, want := range []string{`"action":"verify"`, `"outcome":"match"`, `"outcome":"mismatch"`} {
+		if !strings.Contains(trail, want) {
+			t.Fatalf("audit tail lacks %s: %s", want, trail)
+		}
 	}
 }

@@ -463,6 +463,12 @@ func readVerifyValue(c *Context, ref string) (string, error) {
 	return string(b), nil
 }
 
+// callDaemon is the transport `submitVerify` talks through; tests replace it
+// so they need no daemon. Only the integration tests start one: the daemon's
+// IPC endpoint is named per user on Windows and Linux, so two test binaries
+// starting daemons side by side would replace each other's endpoint.
+var callDaemon = Call
+
 // submitVerify asks the daemon to compare value with the stored one. A
 // mismatch is a complete answer rather than a failure to run, so it prints
 // the result object like a match does and still exits non-zero.
@@ -471,7 +477,7 @@ func submitVerify(c *Context, ref, field, value string) int {
 	if field != "" {
 		args["field"] = field
 	}
-	result, e := Call("cred.verify", args)
+	result, e := callDaemon("cred.verify", args)
 	if e != nil {
 		return emit(c, result, e)
 	}
