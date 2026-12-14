@@ -21,7 +21,7 @@ curl -fsSL https://raw.githubusercontent.com/tyr-zhang/agent-password/main/insta
 irm https://raw.githubusercontent.com/tyr-zhang/agent-password/main/install.ps1 | iex
 ```
 
-固定版本用 `--version v0.2.0`（PowerShell：`$env:AGENT_PWD_VERSION = 'v0.2.0'`）。装完后 vault 的初始化仍需人类完成：`init` 和 `unlock`（见规则 3）。
+固定版本用 `--version v1.0.0`（PowerShell：`$env:AGENT_PWD_VERSION = 'v1.0.0'`）。装完后 vault 的初始化仍需人类完成：`init` 和 `unlock`（见规则 3）。
 
 ## 硬性规则
 

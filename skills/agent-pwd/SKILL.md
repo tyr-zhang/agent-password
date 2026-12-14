@@ -21,7 +21,7 @@ curl -fsSL https://raw.githubusercontent.com/tyr-zhang/agent-password/main/insta
 irm https://raw.githubusercontent.com/tyr-zhang/agent-password/main/install.ps1 | iex
 ```
 
-Pin a version with `--version v0.2.0` (PowerShell: `$env:AGENT_PWD_VERSION = 'v0.2.0'`). After installing, the vault setup still needs the human: `init` and `unlock` (rule 3).
+Pin a version with `--version v1.0.0` (PowerShell: `$env:AGENT_PWD_VERSION = 'v1.0.0'`). After installing, the vault setup still needs the human: `init` and `unlock` (rule 3).
 
 ## Hard rules
 
