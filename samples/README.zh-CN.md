@@ -86,22 +86,22 @@ agent-pwd env run --cred my-deploy-env -- bash -c 'bash -c "echo nested length: 
 ## fill 句柄
 
 ```bash
-agent-pwd cred add web my-site                 # password，可选 totp_seed
+agent-pwd cred add web my-site                 # 用户名和密码
 
 handle=$(agent-pwd fill --cred my-site --field password | jq -r .handle)
 agent-pwd fill apply --handle "$handle" -- bash -c 'echo "value length: ${#AGENT_PWD_FILL}"'
 
-# TOTP 动态码由 daemon 用 totp_seed 生成
-handle=$(agent-pwd fill --cred my-site --field totp | jq -r .handle)
-agent-pwd fill apply --handle "$handle" -- bash -c 'echo "code length: ${#AGENT_PWD_FILL}"'
+# 只取用户名
+handle=$(agent-pwd fill --cred my-site --field username | jq -r .handle)
+agent-pwd fill apply --handle "$handle" -- bash -c 'echo "user length: ${#AGENT_PWD_FILL}"'
 
 # 两个值放进一个句柄，于是同一个子进程能同时拿到
-handle=$(agent-pwd fill --cred my-site --field password --field totp | jq -r .handle)
+handle=$(agent-pwd fill --cred my-site --field username --field password | jq -r .handle)
 agent-pwd fill apply --handle "$handle" -- \
-  bash -c 'echo "password: ${#AGENT_PWD_FILL_PASSWORD} totp: ${#AGENT_PWD_FILL_TOTP}"'
+  bash -c 'echo "user: ${#AGENT_PWD_FILL_USERNAME} password: ${#AGENT_PWD_FILL_PASSWORD}"'
 
 # 只走 stdin——子进程环境里什么都不留
-handle=$(agent-pwd fill --cred my-site --field password --field totp | jq -r .handle)
+handle=$(agent-pwd fill --cred my-site --field username --field password | jq -r .handle)
 agent-pwd fill apply --handle "$handle" --no-env -- \
   python3 -c 'import json,sys; v=json.load(sys.stdin); print(sorted(v), [len(x) for _,x in sorted(v.items())])'
 ```
@@ -120,7 +120,7 @@ agent-pwd fill apply --handle "$handle" --no-env -- \
 
 `<NAME>` 是字段名转大写、非字母数字字符替换为 `_`。子进程能读管道时优先用 `--no-env`：环境变量会被所有后代进程继承，而从 stdin 读一次的值根本不出现在进程环境里。
 
-`--field` 支持的取值：`web` → `password`（默认）、`totp`、`username`；`ssh`/`db`/`redis` → `password`；`envvar` → 任一已存储的变量名（`--field DEPLOY_TOKEN`），当凭据只有一个变量时也可用 `value`。
+`--field` 支持的取值：`web` → `username`、`password`；`ssh`/`db`/`redis` → `password`；`envvar` → 任一已存储的变量名（`--field DEPLOY_TOKEN`），当凭据只有一个变量时也可用 `value`。
 
 ## 浏览器自动化
 

@@ -58,13 +58,13 @@ agent-pwd env run --cred deploy-token -- ./deploy.sh   # 把凭据上的全部�
 
 没有 HTTP 动作：把 API token 存进 envvar 凭据，通过 `env run` 交给 curl（或任何客户端）。`--insecure-host-key` 会关闭 SSH 主机密钥校验，仅用于测试；使用时须告知用户。
 
-## 填写密码或 TOTP（`fill`）
+## 填写用户名和密码（`fill`）
 
 不要向人类索要密码。申请一次性 handle，交给受信任的自动化脚本：
 
 ```bash
-agent-pwd fill --cred github --field password --field totp
-agent-pwd fill apply --handle <handle> -- python3 login.py alice@example.com
+agent-pwd fill --cred github --field username --field password
+agent-pwd fill apply --handle <handle> -- python3 login.py
 ```
 
 `fill apply` 按字段通过 `AGENT_PWD_FILL_<NAME>`（如 `AGENT_PWD_FILL_PASSWORD`）注入，同时 stdin 会给到一行 JSON；脚本负责浏览器交互，子进程输出全部脱敏。handle 60 秒过期且一次性——每次运行都要重新申请。子进程能读 stdin 时加 `--no-env`。

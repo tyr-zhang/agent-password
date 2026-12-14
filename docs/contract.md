@@ -12,7 +12,7 @@ All action commands emit JSON by default. Secrets never appear in output.
 
 - `agent-pwd env run --cred <label/id> -- <command...>` — inject an envvar credential's variables into a child process and return redacted output
   flags: --cred
-- `agent-pwd fill --cred <label/id> --field password|totp|username|<VAR>` — issue a one-shot, expiring handle; never returns the secret itself
+- `agent-pwd fill --cred <label/id> --field username|password|<VAR>` — issue a one-shot, expiring handle; never returns the secret itself
   flags: --cred --field
 - `agent-pwd fill apply --handle <h> -- <command...>` — consume a fill handle and inject the value into a child process via stdin/env
   flags: --handle --no-env
@@ -35,7 +35,7 @@ All action commands emit JSON by default. Secrets never appear in output.
   flags: --from
 - `agent-pwd cred rm <label/id>` — delete a credential
 - `agent-pwd cred show <label/id>` — show metadata only; there is no path that prints a secret
-- `agent-pwd cred verify <label/id> [--field password|<VAR>]` — compare a value you type in a terminal with the stored one; reports only whether they match
+- `agent-pwd cred verify <label/id> [--field <name>]` — compare values you type in a terminal with the stored ones; reports only whether they match
   flags: --field
 - `agent-pwd docs [--format md|json]` — print the AI integration contract generated from this command registry
   flags: --format
@@ -67,7 +67,7 @@ Never try to print, dump, guess or exfiltrate a plaintext secret. There is no `c
 ### What you cannot do
 - `cred show` returns metadata only; reading vault.dat or audit.log never yields plaintext.
 - Probing daemon memory or the IPC socket for keys is outside the CLI contract and will not help.
-- `cred verify` is a human's way to check a stored value: never run it, feed it a value, or ask for one to compare.
+- `cred verify` is a human's way to check stored values: never run it, feed it values, or ask for any to compare.
 - Nothing asks a human mid-action: an unlocked vault runs what you request, so request only what the
   user asked for. A locked vault (exit 20) means you must ask the user to unlock it; never try to work around it.
 

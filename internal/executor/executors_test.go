@@ -95,36 +95,37 @@ func TestFillSelectsEnvVarByName(t *testing.T) {
 
 func TestFillCarriesSeveralFields(t *testing.T) {
 	const password = "multi-canary-13572468"
+	const username = "alice@example.com"
 	e := testExec()
 	cred := &store.Credential{Kind: store.KindWeb, Secret: store.Secret{
-		Username: "alice", Password: password, TOTPSeed: "JBSWY3DPEHPK3PXP"}}
+		Username: username, Password: password}}
 
-	handle, fields, _, err := e.IssueFill(cred, []string{"password", "totp"}, "sess", "client", 0)
+	handle, fields, _, err := e.IssueFill(cred, []string{"username", "password"}, "sess", "client", 0)
 	if err != nil {
 		t.Fatalf("issue: %v", err)
 	}
-	if len(fields) != 2 || fields[0] != "password" || fields[1] != "totp" {
+	if len(fields) != 2 || fields[0] != "username" || fields[1] != "password" {
 		t.Fatalf("issued fields should keep the requested order: %#v", fields)
 	}
 
 	res, err := e.Run(context.Background(), cred, "fill.apply", map[string]any{
 		"handle": handle,
-		"argv": anyArgs(shell(`printf 'p=%s t=%s bare=%s\n' "${#AGENT_PWD_FILL_PASSWORD}" ` +
-			`"${#AGENT_PWD_FILL_TOTP}" "${AGENT_PWD_FILL:-unset}"; read -r line; printf 'stdin=%s\n' "$line"`)),
+		"argv": anyArgs(shell(`printf 'u=%s p=%s bare=%s\n' "${#AGENT_PWD_FILL_USERNAME}" ` +
+			`"${#AGENT_PWD_FILL_PASSWORD}" "${AGENT_PWD_FILL:-unset}"; read -r line; printf 'stdin=%s\n' "$line"`)),
 	}, "sess", "client")
 	if err != nil {
 		t.Fatal(err)
 	}
 	out := res["output"].(string)
-	if !strings.Contains(out, fmt.Sprintf("p=%d t=6 bare=unset", len(password))) {
+	if !strings.Contains(out, fmt.Sprintf("u=%d p=%d bare=unset", len(username), len(password))) {
 		t.Fatalf("both values should arrive, without the single-value variable: %q", out)
 	}
-	if contains(out, password) {
-		t.Fatalf("value leaked into child output: %q", out)
+	if contains(out, password) || contains(out, username) {
+		t.Fatalf("a value leaked into child output: %q", out)
 	}
 	// The stdin line is JSON with one key per field; the values are redacted in
 	// the echoed output, so only the shape is asserted here.
-	for _, want := range []string{`"password":`, `"totp":`} {
+	for _, want := range []string{`"username":`, `"password":`} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("stdin should carry JSON with %s: %q", want, out)
 		}
@@ -228,11 +229,10 @@ func TestChildRunsInCallerDirectory(t *testing.T) {
 	}
 }
 
-func TestFillHandleOneShotAndTOTP(t *testing.T) {
+func TestFillHandleOneShotAndRetiredFields(t *testing.T) {
 	const secret = "fill-canary-98765432"
 	e := testExec(secret)
-	cred := &store.Credential{Kind: store.KindWeb, Secret: store.Secret{Password: secret,
-		TOTPSeed: "JBSWY3DPEHPK3PXP"}}
+	cred := &store.Credential{Kind: store.KindWeb, Secret: store.Secret{Password: secret}}
 	handle, _, expires, err := e.IssueFill(cred, []string{"password"}, "sess", "client", 0)
 	if err != nil || handle == "" || expires.IsZero() {
 		t.Fatalf("issue: %v", err)
@@ -249,15 +249,12 @@ func TestFillHandleOneShotAndTOTP(t *testing.T) {
 	if _, err := e.ApplyFill(context.Background(), handle, "sess", "client", FillApply{Argv: []string{"true"}}); err == nil {
 		t.Fatal("replayed a one-shot handle")
 	}
-	totpHandle, _, _, err := e.IssueFill(cred, []string{"totp"}, "sess", "client", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if h := e.fillCalls[totpHandle]; h == nil || len(h.values["totp"]) != 6 {
-		t.Fatalf("TOTP handle value: %+v", e.fillCalls[totpHandle])
-	}
-	if _, _, _, err := e.IssueFill(cred, []string{"bogus"}, "", "", 0); err == nil {
-		t.Fatal("accepted unknown field")
+	// A web credential is its user name and password. The TOTP seed and the
+	// URL it once carried are no longer fillable, with any other unknown field.
+	for _, field := range []string{"totp", "url", "bogus"} {
+		if _, _, _, err := e.IssueFill(cred, []string{field}, "", "", 0); err == nil {
+			t.Fatalf("accepted field %q", field)
+		}
 	}
 }
 

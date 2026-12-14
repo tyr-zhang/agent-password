@@ -12,7 +12,7 @@
 
 - `agent-pwd env run --cred <label/id> -- <command...>` — 将 envvar 凭据的各个变量注入子进程并返回脱敏后的输出
   flags: --cred
-- `agent-pwd fill --cred <label/id> --field password|totp|username|<VAR>` — 签发一次性、会过期的 handle；绝不返回密钥本身
+- `agent-pwd fill --cred <label/id> --field username|password|<VAR>` — 签发一次性、会过期的 handle；绝不返回密钥本身
   flags: --cred --field
 - `agent-pwd fill apply --handle <h> -- <command...>` — 消费 fill handle，并通过 stdin/env 将值注入子进程
   flags: --handle --no-env
@@ -35,7 +35,7 @@
   flags: --from
 - `agent-pwd cred rm <label/id>` — 删除凭据
 - `agent-pwd cred show <label/id>` — 仅显示元数据；没有任何路径会打印密钥
-- `agent-pwd cred verify <label/id> [--field password|<VAR>]` — 在终端输入一个值与已存储的值比较；只报告是否匹配
+- `agent-pwd cred verify <label/id> [--field <name>]` — 在终端输入几个值与已存储的值比较；只报告是否匹配
   flags: --field
 - `agent-pwd docs [--format md|json]` — 打印由命令注册表生成的 AI 集成契约
   flags: --format

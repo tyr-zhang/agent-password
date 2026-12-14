@@ -194,7 +194,7 @@ agent-pwd cred add envvar deploy-token
 
 | Kind | 提示字段 | 隐藏字段 |
 |---|---|---|
-| `web` | `username`、`password`、`totp_seed (optional)`、`url (optional)` | `password` |
+| `web` | `username`、`password` | `password` |
 | `ssh` | `host`、`port (optional)`、`server_user`、`password (or leave empty for key)`、`private_key (optional)`、`key_path (optional)`、`passphrase (optional)` | `password`、`private_key`、`passphrase` |
 | `db` | `protocol (mysql/postgres)`、`host`、`port (optional)`、`server_user`、`password`、`database (optional)` | `password` |
 | `redis` | `host`、`port (optional)`、`password (optional)` | `password` |
@@ -206,8 +206,6 @@ agent-pwd cred add envvar deploy-token
 |---|---|---|---|---|
 | `username` | string | `web` | 是 | 登录用户名 |
 | `password` | string | `web`、`ssh`、`db`、`redis` | `web`/`db` 必填 | `ssh` 只需 password/private key/key path 之一；`redis` 可不填 |
-| `totp_seed` | string | `web` | 否 | Base32 TOTP seed，供 `fill --field totp` 使用 |
-| `url` | string | `web` | 否 | 可选的网站 URL |
 | `protocol` | string | `db` | 是 | `mysql` 或 `postgres`/`postgresql` |
 | `host` | string | `ssh`、`db`、`redis` | 是 | 主机名或 IP |
 | `port` | number | `ssh`、`db`、`redis` | 否 | TCP 端口；默认 22 (ssh)、3306 (mysql)、5432 (postgres)、6379 (redis) |
@@ -226,11 +224,11 @@ agent-pwd cred add envvar deploy-token
 
 ```bash
 # web：交互式（密码隐藏输入）
-agent-pwd cred add web github --tags work,2fa
+agent-pwd cred add web github --tags work
 
 # web：自动化
 agent-pwd cred add web github \
-  --secret '{"username":"alice@example.com","password":"<密码>","totp_seed":"JBSWY3DPEHPK3PXP","url":"https://github.com"}'
+  --secret '{"username":"alice@example.com","password":"<密码>"}'
 
 # db：交互式（端口与其他字段一样交互输入）
 agent-pwd cred add db prod-mysql
@@ -281,14 +279,15 @@ agent-pwd cred rm github             # 按 label
 agent-pwd cred rm cred_ab12cd34ef567890
 ```
 
-自己核对已存的值：
+自己核对已存的登录信息：
 
 ```bash
-agent-pwd cred verify github                              # 输入密码；只报告匹配或不匹配
+agent-pwd cred verify github                              # 输入用户名和密码
+agent-pwd cred verify github --field password             # 只比一个字段
 agent-pwd cred verify deploy-token --field DEPLOY_TOKEN   # envvar：指定变量名
 ```
 
-`cred verify` 把你在终端输入的值与已存的值比较，结果为 `{"match": true}`（退出码 0），或 `{"match": false}` 加上 `retry_after`（退出码 1）。除此之外不报告任何信息：这个值不会出现在任何输出中，也不会写进 `audit.log`。值必须手动输入：它没有对应的 flag，不在终端下运行会直接拒绝，因此不能通过管道、脚本或 agent 驱动。只能比较类似密码的值：`web`、`ssh`、`db`、`redis` 凭据的 `password`，或 `envvar` 凭据的某个变量（只有一个变量时就是它）。每次不匹配都会让下一次等待更久，第 5 次会让 daemon 停止（见第 3 节）。匹配只说明 vault 里存的就是你输入的值，并不说明服务端仍然接受它；要确认这一点，请使用真实动作，例如 `agent-pwd ssh exec --cred bastion -- true`。
+`cred verify` 把你在终端输入的值与已存的值比较，结果为 `{"match": true}`（退出码 0），或 `{"match": false}` 加上 `retry_after`（退出码 1），不会说明是哪个值不同。除此之外不报告任何信息：这些值不会出现在任何输出中，也不会写进 `audit.log`。不加 `--field` 时比较整条登录信息：`web` 凭据是 `username` 和 `password`，`ssh`、`db` 凭据是 `server_user` 和 `password`；`redis` 凭据只有 `password`，`envvar` 凭据是它唯一的那个变量。`--field username` 或 `--field password` 只比较这一个字段。命令会先问 daemon 需要输入什么，所以遇到未知 label、已锁定的 vault 或上次不匹配留下的等待时，不会让你先输入。值必须手动输入：它们没有对应的 flag，不在终端下运行会直接拒绝，因此不能通过管道、脚本或 agent 驱动。用户名输入时回显，其余都不回显。每次不匹配都会让下一次等待更久，第 5 次会让 daemon 停止（见第 3 节）。匹配只说明 vault 里存的就是你输入的值，并不说明服务端仍然接受它；要确认这一点，请使用真实动作，例如 `agent-pwd ssh exec --cred bastion -- true`。
 
 备份与恢复：
 
@@ -371,7 +370,7 @@ agent-pwd env run --cred deploy-token -- python3 -c 'import os; print("token set
 
 子进程（`env run` 与 `fill apply`）在你执行命令时所在的目录中启动，因此 `./deploy.sh` 这类相对路径可以正常工作——尽管 daemon 自身的工作目录是 `/`。
 
-### 用 `fill` 填写网页密码与 TOTP
+### 用 `fill` 填写网页登录信息
 
 `fill` 绝不返回密钥本身，而是签发一个不透明、一次性、会过期的 handle；`fill apply` 消费该 handle，并通过 `stdin` 和 `AGENT_PWD_FILL` 把值注入受信任的子进程。
 
@@ -381,13 +380,9 @@ agent-pwd fill --cred github --field password
 
 agent-pwd fill apply --handle <handle> -- ./browser-login.sh alice@example.com
 
-# 2FA：从 web 凭据的 totp_seed 生成当前 6 位验证码
-agent-pwd fill --cred github --field totp
-agent-pwd fill apply --handle <handle> -- ./enter-otp.sh
-
-# 密码和当前 TOTP 一起给同一个子进程
-agent-pwd fill --cred github --field password --field totp
-# -> {"handle":"<handle>","fields":["password","totp"],...}
+# 用户名和密码一起给同一个子进程
+agent-pwd fill --cred github --field username --field password
+# -> {"handle":"<handle>","fields":["username","password"],...}
 agent-pwd fill apply --handle <handle> -- python3 ./login.py
 ```
 
@@ -396,7 +391,7 @@ agent-pwd fill apply --handle <handle> -- python3 ./login.py
 | handle 携带 | 环境变量 | stdin |
 |---|---|---|
 | 一个字段 | `AGENT_PWD_FILL` 和 `AGENT_PWD_FILL_<NAME>` | 裸值加一个换行 |
-| 多个字段 | 每个字段一个 `AGENT_PWD_FILL_<NAME>` | 一行 JSON，例如 `{"password":"…","totp":"…"}` |
+| 多个字段 | 每个字段一个 `AGENT_PWD_FILL_<NAME>` | 一行 JSON，例如 `{"username":"…","password":"…"}` |
 | 任意数量，加 `--no-env` | 不设置 | 同上 |
 
 `<NAME>` 是字段名转大写、并把所有非字母数字字符替换为 `_`：`password` → `AGENT_PWD_FILL_PASSWORD`，`envvar` 的变量 `DEPLOY_TOKEN` → `AGENT_PWD_FILL_DEPLOY_TOKEN`。两个字段若映射到同一个变量名，会在签发 handle 时被拒绝。由于单字段时也会设置 `AGENT_PWD_FILL_<NAME>`，子进程脚本可以只写一套逻辑，兼容两种形态。
@@ -407,7 +402,7 @@ agent-pwd fill apply --handle <handle> -- python3 ./login.py
 
 | 凭据 Kind | 支持的 `--field` 值 |
 |---|---|
-| `web` | `password`（默认）、`totp`、`username` |
+| `web` | `username`、`password` |
 | `ssh`、`db`、`redis` | `password` |
 | `envvar` | 已存储的变量名（`--field DEPLOY_TOKEN`）；当凭据只有一个变量时也可用 `value` |
 
@@ -467,7 +462,7 @@ agent-pwd docs --format json
 | 退出码 `20`，"vault is locked; run agent-pwd unlock" | 会话空闲（8h）、硬上限（一年）或 `--duration` 时长到期、调用过 `lock`，或 daemon 重启清空内存 | 执行 `agent-pwd unlock`；启动时检查 `AGENT_PWD_IDLE_TIMEOUT` / `AGENT_PWD_HARD_TIMEOUT`。 |
 | "too many failed attempts; retry in Ns" | 主密码错误或 `cred verify` 不匹配触发了退避 | 等待提示的秒数；`status` 的 `failures` 只统计主密码的失败。同类失败 5 次后 daemon 停止，请有意重启。 |
 | `rotate-password` 报 "wrong master password" | 提供的当前密码错误 | 输入真正的当前密码；该失败同样计入退避。 |
-| `cred verify` 报 "needs a terminal" | 标准输入不是终端：值是通过管道传入的，或命令由脚本/agent 运行 | 请在你自己的终端里运行。这个值有意不提供 flag。 |
+| `cred verify` 报 "needs a terminal" | 标准输入不是终端：值是通过管道传入的，或命令由脚本/agent 运行 | 请在你自己的终端里运行。这些值有意不提供 flag。 |
 | `cred verify` 输出 `"match": false` | 输入的值与已存值不同，或凭据里存的不是你预期的值 | 仔细重新输入。每次不匹配都会延长等待；`unlock` 成功后计数重新开始。 |
 | 退出码 `40` / `NOT_FOUND`，"credential not found" | `--cred` 值错误，或凭据被删除/覆盖 | 查看 `agent-pwd cred list`；使用当前 label 或 `cred_...` ID。 |
 | unlock 报 `CORRUPT`、`audit_ok: false` | 审计哈希链损坏 | 执行 `agent-pwd audit verify` 并用 `doctor` 检查；必要时恢复已核对的备份。不要编辑 `audit.log`。 |
@@ -490,7 +485,7 @@ agent-pwd docs --format json
 - 复制走的 vault 若无主密码无法读取；Argon2id 提供离线保护。
 - 审计被改写、删除或重排都可通过哈希链发现。
 - 会话密钥在锁定、空闲超时、硬超时、daemon 停止及审计写入失败后清零。
-- `cred verify` 每次尝试只回答 1 bit，只针对在终端输入的值，每次解锁最多 5 次，且每次尝试都有审计。
+- `cred verify` 每次尝试只回答 1 bit，只针对在终端输入的这些值，每次解锁最多 5 次，且每次尝试都有审计。
 
 明确不在保护范围内：
 
@@ -513,12 +508,12 @@ agent-pwd docs --format json
 | 多 vault | `agent-pwd --vault <name> <command>`（默认 `default`，也可用 `AGENT_PWD_VAULT`）；`agent-pwd vault list` |
 | 添加凭据 | `agent-pwd cred add <web|ssh|db|redis|envvar> <label> [--secret JSON] [--tags a,b] [--port N]` |
 | 列表 / 查看 / 删除 / 恢复 | `agent-pwd cred list` / `agent-pwd cred show <label/id>` / `agent-pwd cred rm <label/id>` / `agent-pwd cred restore --from <backup>` |
-| 核对已存的值 | `agent-pwd cred verify <label/id> [--field password|<VAR>]`（手动输入值；仅限终端） |
+| 核对已存的登录信息 | `agent-pwd cred verify <label/id> [--field <name>]`（手动输入这些值；仅限终端） |
 | SSH | `agent-pwd ssh exec --cred <label/id> -- '<command>' [--insecure-host-key]` |
 | SQL | `agent-pwd sql query --cred <label/id> -- '<SQL>' [--arg v]...` |
 | Redis | `agent-pwd redis cmd --cred <label/id> -- '<命令>' [--arg v]...` |
 | 环境变量注入 | `agent-pwd env run --cred <label/id> -- <command...>` |
-| fill / apply | `agent-pwd fill --cred <label/id> --field password|totp|username|<VAR>`（可重复）；`agent-pwd fill apply --handle <h> [--no-env] -- <command...>` |
+| fill / apply | `agent-pwd fill --cred <label/id> --field username|password|<VAR>`（可重复）；`agent-pwd fill apply --handle <h> [--no-env] -- <command...>` |
 | 审计 / 健康 | `agent-pwd audit tail [--n 50]` / `agent-pwd audit verify` / `agent-pwd doctor` |
 | 修改主密码 | `agent-pwd rotate-password [--new-salt]` |
 | 机器契约 / 帮助 / 语言 | `agent-pwd docs [--format md|json]`；`agent-pwd help`；`agent-pwd --lang en|zh-CN <command>` |

@@ -62,7 +62,7 @@ agent-pwd cred add redis cache
 agent-pwd cred add envvar deploy-token
 agent-pwd cred list
 agent-pwd cred show <label/id>     # metadata only; no secret output path exists
-agent-pwd cred verify <label/id>  # type a value; learn only whether it matches the stored one
+agent-pwd cred verify <label/id>  # type the login; learn only whether it matches the stored one
 ```
 
 A credential **label is the primary key**. Adding the same label overwrites that credential while preserving its ID and `created_at`. Everywhere a credential is referenced (`--cred`, `cred show`, `cred rm`), use the label or the legacy `cred_...` ID; if a label happens to equal another credential's ID, the **label wins**.

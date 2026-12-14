@@ -47,12 +47,12 @@ func RetiredKind(k Kind) (string, bool) {
 
 // Secret holds the fields for all credential kinds. Only one shape is
 // populated per kind; the whole struct lives inside the encrypted body.
+// Fields no longer carried here, such as a web credential's TOTP seed and
+// URL, are dropped from a vault the next time it is written.
 type Secret struct {
 	// web
 	Username string `json:"username,omitempty"`
 	Password string `json:"password,omitempty"`
-	TOTPSeed string `json:"totp_seed,omitempty"`
-	URL      string `json:"url,omitempty"`
 
 	// ssh, db, redis
 	Protocol   string `json:"protocol,omitempty"` // db only: mysql | postgres

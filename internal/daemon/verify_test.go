@@ -15,19 +15,36 @@ import (
 )
 
 const (
+	siteUser      = "alice"
 	sitePassword  = "verify-site-canary-2468"
+	dbUser        = "verify-db-user-1122"
 	dbPassword    = "verify-db-canary-3344"
+	redisPassword = "verify-redis-canary-5566"
 	deployToken   = "verify-token-canary-1357"
 	deployUser    = "verify-user-canary-9090"
-	singleVar     = "verify-single-canary-1122"
-	typedPassword = "verify-typed-value-5555"
+	singleVar     = "verify-single-canary-7788"
+	typed         = "verify-typed-value-5555"
 )
 
+func one(field, value string) map[string]string {
+	return map[string]string{field: value}
+}
+
 // verify sends one `cred verify` request and returns the daemon's answer.
-func verify(d *Daemon, vault, ref, field, value string) protocol.Response {
-	args := map[string]any{"id": ref, "value": value}
+// values maps each compared field to what was typed for it; with none the
+// request only asks what the credential compares.
+func verify(d *Daemon, vault, ref, field string, values map[string]string) protocol.Response {
+	args := map[string]any{"id": ref}
 	if field != "" {
 		args["field"] = field
+	}
+	// The wire carries values as a generic map, as json.Unmarshal produces.
+	typed := map[string]any{}
+	for name, value := range values {
+		typed[name] = value
+	}
+	if len(typed) > 0 {
+		args["values"] = typed
 	}
 	return d.dispatch(protocol.Request{Op: "cred.verify", Vault: vault, Args: args})
 }
@@ -95,40 +112,53 @@ func assertNoSecret(t *testing.T, where string, text string, secrets ...string) 
 	}
 }
 
+var everySecret = []string{siteUser, sitePassword, dbUser, dbPassword, redisPassword,
+	deployToken, deployUser, singleVar, typed}
+
 func TestCredVerifyMatchReportsOnlyTheMatch(t *testing.T) {
 	d := newTestDaemon(t)
 	v := initVault(t, d, "", "pass-verify")
-	site := addTyped(t, d, "", "web", "site", map[string]any{"username": "alice", "password": sitePassword})
+	site := addTyped(t, d, "", "web", "site", map[string]any{"username": siteUser, "password": sitePassword})
 	addTyped(t, d, "", "db", "database", map[string]any{
-		"protocol": "mysql", "host": "127.0.0.1", "server_user": "u", "password": dbPassword})
+		"protocol": "mysql", "host": "127.0.0.1", "server_user": dbUser, "password": dbPassword})
+	addTyped(t, d, "", "ssh", "bastion", map[string]any{
+		"host": "127.0.0.1", "server_user": "u", "key_path": "/keys/id_ed25519"})
+	addTyped(t, d, "", "redis", "cache", map[string]any{"host": "127.0.0.1", "password": redisPassword})
 	addTyped(t, d, "", "envvar", "deploy", map[string]any{
 		"vars": map[string]any{"DEPLOY_TOKEN": deployToken, "REGISTRY_USER": deployUser}})
 	addTyped(t, d, "", "envvar", "single", map[string]any{"vars": map[string]any{"ONLY_VAR": singleVar}})
 
-	const attempts = 8
-	for _, tc := range []struct{ ref, field, value string }{
-		{"site", "", sitePassword},              // label, default field
-		{"site", "password", sitePassword},      // explicit field
-		{site.ID, "", sitePassword},             // legacy id
-		{"database", "", dbPassword},            // other password kinds share the rule
-		{"deploy", "DEPLOY_TOKEN", deployToken}, // variable by name
-		{"deploy", "REGISTRY_USER", deployUser}, // the other variable
-		{"single", "", singleVar},               // one variable, no --field
-		{"single", "value", singleVar},          // the alias for a single variable
+	for _, tc := range []struct {
+		ref, field string
+		values     map[string]string
+	}{
+		{"site", "", map[string]string{"username": siteUser, "password": sitePassword}}, // the whole login
+		{"site", "password", one("password", sitePassword)},                             // one field on its own
+		{"site", "username", one("username", siteUser)},
+		{site.ID, "", map[string]string{"username": siteUser, "password": sitePassword}}, // legacy id
+		{"database", "", map[string]string{"server_user": dbUser, "password": dbPassword}},
+		{"database", "password", one("password", dbPassword)},
+		{"database", "server_user", one("server_user", dbUser)},
+		{"bastion", "server_user", one("server_user", "u")}, // key-only ssh: the user is all it has
+		{"cache", "", one("password", redisPassword)},       // redis has no user
+		{"deploy", "DEPLOY_TOKEN", one("DEPLOY_TOKEN", deployToken)},
+		{"deploy", "REGISTRY_USER", one("REGISTRY_USER", deployUser)},
+		{"single", "", one("ONLY_VAR", singleVar)},      // one variable, no --field
+		{"single", "value", one("ONLY_VAR", singleVar)}, // the alias for a single variable
 	} {
-		resp := verify(d, "", tc.ref, tc.field, tc.value)
+		resp := verify(d, "", tc.ref, tc.field, tc.values)
 		if !resp.OK || resp.Result["match"] != true {
-			t.Fatalf("verify %s %q: %+v", tc.ref, tc.field, resp)
+			t.Fatalf("verify %s %q %v: %+v", tc.ref, tc.field, tc.values, resp)
 		}
 		if len(resp.Result) != 1 {
 			t.Fatalf("verify returned more than the match bit: %+v", resp.Result)
 		}
-		assertNoSecret(t, "verify response", mustJSON(resp), sitePassword, dbPassword, deployToken, deployUser, singleVar)
+		assertNoSecret(t, "verify response", mustJSON(resp), everySecret...)
 	}
 
 	// Every attempt is on record as started then matched, without a value.
 	var want []string
-	for i := 0; i < attempts; i++ {
+	for i := 0; i < 13; i++ {
 		want = append(want, "verify/started", "verify/match")
 	}
 	if trail := verifyTrail(t, v); strings.Join(trail, ",") != strings.Join(want, ",") {
@@ -138,13 +168,15 @@ func TestCredVerifyMatchReportsOnlyTheMatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertNoSecret(t, "audit log", string(auditData), sitePassword, dbPassword, deployToken, deployUser, singleVar)
+	assertNoSecret(t, "audit log", string(auditData), everySecret...)
 }
 
 func TestCredVerifyRefusesWhatItCannotCompare(t *testing.T) {
 	d := newTestDaemon(t)
 	v := initVault(t, d, "", "pass-verify")
-	addTyped(t, d, "", "web", "site", map[string]any{"username": "alice", "password": sitePassword})
+	addTyped(t, d, "", "web", "site", map[string]any{"username": siteUser, "password": sitePassword})
+	addTyped(t, d, "", "db", "database", map[string]any{
+		"protocol": "mysql", "host": "127.0.0.1", "server_user": dbUser, "password": dbPassword})
 	addTyped(t, d, "", "ssh", "bastion", map[string]any{
 		"host": "127.0.0.1", "server_user": "u", "key_path": "/keys/id_ed25519"})
 	addTyped(t, d, "", "redis", "cache", map[string]any{"host": "127.0.0.1"})
@@ -163,22 +195,34 @@ func TestCredVerifyRefusesWhatItCannotCompare(t *testing.T) {
 	}
 
 	for _, tc := range []struct {
-		ref, field, value, code string
+		name, ref, field string
+		values           map[string]string
+		code             string
 	}{
-		{"missing", "", typedPassword, protocol.CodeNotFound},
-		{"site", "", "", protocol.CodeBadArgs},              // nothing typed
-		{"site", "username", "alice", protocol.CodeBadArgs}, // metadata is not verifiable
-		{"site", "totp", "123456", protocol.CodeBadArgs},
-		{"deploy", "", deployToken, protocol.CodeBadArgs}, // two variables, none named
-		{"deploy", "NO_SUCH_VAR", deployToken, protocol.CodeBadArgs},
-		{"bastion", "", typedPassword, protocol.CodeBadArgs}, // key-only ssh: no password
-		{"cache", "", typedPassword, protocol.CodeBadArgs},   // unauthenticated redis
-		{"legacy-host", "", typedPassword, protocol.CodeBadArgs},
+		{"unknown credential", "missing", "", one("password", typed), protocol.CodeNotFound},
+		{"no password typed", "site", "", map[string]string{"username": siteUser}, protocol.CodeBadArgs},
+		{"empty password typed", "site", "", map[string]string{"username": siteUser, "password": ""}, protocol.CodeBadArgs},
+		{"a value for a field that is not compared", "site", "", map[string]string{
+			"username": siteUser, "password": sitePassword, "host": "example.com"}, protocol.CodeBadArgs},
+		{"only the password named, a username typed", "site", "password", map[string]string{
+			"username": siteUser}, protocol.CodeBadArgs},
+		{"a web credential has no server_user", "site", "server_user", one("server_user", siteUser), protocol.CodeBadArgs},
+		{"totp is not a login value", "site", "totp", one("totp", "123456"), protocol.CodeBadArgs},
+		{"a db credential has no username", "database", "username", one("username", dbUser), protocol.CodeBadArgs},
+		{"two variables, none named", "deploy", "", one("DEPLOY_TOKEN", deployToken), protocol.CodeBadArgs},
+		{"no such variable", "deploy", "NO_SUCH_VAR", one("NO_SUCH_VAR", deployToken), protocol.CodeBadArgs},
+		{"variables named password", "deploy", "password", one("password", typed), protocol.CodeBadArgs},
+		{"key-only ssh: no password to compare", "bastion", "", map[string]string{
+			"server_user": "u", "password": typed}, protocol.CodeBadArgs},
+		{"unauthenticated redis", "cache", "", one("password", typed), protocol.CodeBadArgs},
+		{"redis has only a password", "cache", "server_user", one("server_user", "u"), protocol.CodeBadArgs},
+		{"retired kind", "legacy-host", "", one("password", typed), protocol.CodeBadArgs},
 	} {
-		resp := verify(d, "", tc.ref, tc.field, tc.value)
+		resp := verify(d, "", tc.ref, tc.field, tc.values)
 		if resp.OK || resp.Error == nil || resp.Error.Code != tc.code {
-			t.Fatalf("verify %s %q want %s: %+v", tc.ref, tc.field, tc.code, resp)
+			t.Fatalf("%s: want %s: %+v", tc.name, tc.code, resp)
 		}
+		assertNoSecret(t, tc.name, mustJSON(resp), everySecret...)
 	}
 	// Nothing above compared a value, so nothing was spent or recorded.
 	if remaining := v.sess.VerifyBackoff(); remaining != 0 {
@@ -189,22 +233,101 @@ func TestCredVerifyRefusesWhatItCannotCompare(t *testing.T) {
 	}
 }
 
+// A request without values names what the credential compares, so the CLI
+// knows what to prompt for. It compares nothing: nothing is spent, recorded,
+// or revealed.
+func TestCredVerifyNamesWhatItCompares(t *testing.T) {
+	d := newTestDaemon(t)
+	v := initVault(t, d, "", "pass-verify")
+	addTyped(t, d, "", "web", "site", map[string]any{"username": siteUser, "password": sitePassword})
+	addTyped(t, d, "", "db", "database", map[string]any{
+		"protocol": "mysql", "host": "127.0.0.1", "server_user": dbUser, "password": dbPassword})
+	addTyped(t, d, "", "ssh", "bastion", map[string]any{
+		"host": "127.0.0.1", "server_user": "u", "key_path": "/keys/id_ed25519"})
+	addTyped(t, d, "", "redis", "cache", map[string]any{"host": "127.0.0.1", "password": redisPassword})
+	addTyped(t, d, "", "envvar", "deploy", map[string]any{
+		"vars": map[string]any{"DEPLOY_TOKEN": deployToken, "REGISTRY_USER": deployUser}})
+	addTyped(t, d, "", "envvar", "single", map[string]any{"vars": map[string]any{"ONLY_VAR": singleVar}})
+
+	for _, tc := range []struct {
+		ref, field string
+		want       []string
+	}{
+		{"site", "", []string{"username", "password"}},
+		{"site", "password", []string{"password"}},
+		{"site", "username", []string{"username"}},
+		{"database", "", []string{"server_user", "password"}},
+		// Key-only ssh has no password, so only its user can be compared.
+		{"bastion", "server_user", []string{"server_user"}},
+		{"cache", "", []string{"password"}},
+		{"deploy", "DEPLOY_TOKEN", []string{"DEPLOY_TOKEN"}},
+		{"single", "", []string{"ONLY_VAR"}},
+		{"single", "value", []string{"ONLY_VAR"}},
+	} {
+		resp := verify(d, "", tc.ref, tc.field, nil)
+		if !resp.OK || len(resp.Result) != 1 {
+			t.Fatalf("what %s %q compares: %+v", tc.ref, tc.field, resp)
+		}
+		got, _ := resp.Result["fields"].([]string)
+		if strings.Join(got, ",") != strings.Join(tc.want, ",") {
+			t.Fatalf("%s %q compares %v, want %v", tc.ref, tc.field, got, tc.want)
+		}
+	}
+	for _, tc := range []struct {
+		ref, field, code string
+	}{
+		{"missing", "", protocol.CodeNotFound},
+		{"deploy", "", protocol.CodeBadArgs}, // two variables, none named
+		{"deploy", "NO_SUCH_VAR", protocol.CodeBadArgs},
+		{"site", "totp", protocol.CodeBadArgs},
+		{"bastion", "", protocol.CodeBadArgs}, // key-only ssh: no stored password
+	} {
+		if resp := verify(d, "", tc.ref, tc.field, nil); resp.OK || resp.Error.Code != tc.code {
+			t.Fatalf("what %s %q compares: want %s: %+v", tc.ref, tc.field, tc.code, resp)
+		}
+	}
+	// Nothing above compared a value, so nothing was spent or recorded.
+	if remaining := v.sess.VerifyBackoff(); remaining != 0 {
+		t.Fatalf("naming the fields consumed an attempt: %v", remaining)
+	}
+	if trail := verifyTrail(t, v); len(trail) != 0 {
+		t.Fatalf("naming the fields reached the audit log: %v", trail)
+	}
+
+	// The wait left by a mismatch is reported here too, before anything is
+	// typed, rather than after.
+	if resp := verify(d, "", "site", "", map[string]string{"username": typed, "password": typed}); resp.Result["match"] != false {
+		t.Fatalf("mismatch: %+v", resp)
+	}
+	resp := verify(d, "", "site", "", nil)
+	if resp.OK || resp.Error == nil || resp.Error.Code != protocol.CodeMismatch || resp.Error.RetryAfter < 1 {
+		t.Fatalf("fields were named during the backoff: %+v", resp)
+	}
+}
+
 func TestCredVerifyMismatchBacksOffWithoutLocking(t *testing.T) {
 	d := newTestDaemon(t)
 	v := initVault(t, d, "", "pass-verify")
-	addTyped(t, d, "", "web", "site", map[string]any{"username": "alice", "password": sitePassword})
+	addTyped(t, d, "", "web", "site", map[string]any{"username": siteUser, "password": sitePassword})
 	addTyped(t, d, "", "web", "other", map[string]any{"username": "bob", "password": dbPassword})
 
-	resp := verify(d, "", "site", "", typedPassword)
+	wrong := map[string]string{"username": siteUser, "password": typed}
+	right := map[string]string{"username": siteUser, "password": sitePassword}
+	resp := verify(d, "", "site", "", wrong)
 	if !resp.OK || resp.Result["match"] != false || resp.Result["retry_after"] != 1 {
 		t.Fatalf("first mismatch: %+v", resp)
 	}
-	// While the backoff runs, the right value is refused too: the wait is
+	// While the backoff runs, the right values are refused too: the wait is
 	// per session, and a refusal compares nothing.
-	for _, attempt := range []struct{ ref, value string }{
-		{"site", typedPassword}, {"site", sitePassword}, {"other", dbPassword},
+	for _, attempt := range []struct {
+		ref    string
+		values map[string]string
+	}{
+		{"site", wrong},
+		{"site", right},
+		{"other", map[string]string{"username": "bob", "password": dbPassword}},
 	} {
-		resp = verify(d, "", attempt.ref, "", attempt.value)
+		resp = verify(d, "", attempt.ref, "", attempt.values)
 		if resp.OK || resp.Error == nil || resp.Error.Code != protocol.CodeMismatch || resp.Error.RetryAfter < 1 {
 			t.Fatalf("attempt during backoff was not refused: %+v", resp)
 		}
@@ -219,7 +342,7 @@ func TestCredVerifyMismatchBacksOffWithoutLocking(t *testing.T) {
 	if resp := d.dispatch(protocol.Request{Op: "cred.list"}); !resp.OK {
 		t.Fatalf("vault stopped serving during verify backoff: %+v", resp)
 	}
-	if resp = verify(d, "", "site", "", sitePassword); !resp.OK || resp.Result["match"] != true {
+	if resp = verify(d, "", "site", "", right); !resp.OK || resp.Result["match"] != true {
 		t.Fatalf("verify after the backoff: %+v", resp)
 	}
 	want := []string{"verify/started", "verify/mismatch", "verify/started", "verify/match"}
@@ -230,22 +353,48 @@ func TestCredVerifyMismatchBacksOffWithoutLocking(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertNoSecret(t, "audit log", string(auditData), sitePassword, typedPassword)
+	assertNoSecret(t, "audit log", string(auditData), everySecret...)
+}
+
+// Which value differs is the person's business: a wrong user name and a wrong
+// password get the same answer.
+func TestCredVerifyMismatchDoesNotSayWhichValueDiffers(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		values map[string]string
+	}{
+		{"wrong username", map[string]string{"username": typed, "password": sitePassword}},
+		{"wrong password", map[string]string{"username": siteUser, "password": typed}},
+		{"both wrong", map[string]string{"username": typed, "password": typed}},
+	} {
+		d := newTestDaemon(t)
+		initVault(t, d, "", "pass-verify")
+		addTyped(t, d, "", "web", "site", map[string]any{"username": siteUser, "password": sitePassword})
+		resp := verify(d, "", "site", "", tc.values)
+		if resp.Result["match"] != false || len(resp.Result) != 2 {
+			t.Fatalf("%s: %+v", tc.name, resp)
+		}
+		shown := mustJSON(resp.Result)
+		if strings.Contains(shown, "username") || strings.Contains(shown, "password") {
+			t.Fatalf("%s: the answer names a field: %s", tc.name, shown)
+		}
+	}
 }
 
 func TestCredVerifyMatchDoesNotResetFailures(t *testing.T) {
 	d := newTestDaemon(t)
 	v := shortBackoff(t, d, "")
 	initVault(t, d, "", "pass-verify")
-	addTyped(t, d, "", "web", "site", map[string]any{"username": "alice", "password": sitePassword})
+	addTyped(t, d, "", "web", "site", map[string]any{"username": siteUser, "password": sitePassword})
 	addTyped(t, d, "", "web", "known", map[string]any{"username": "carol", "password": dbPassword})
 
-	if resp := verify(d, "", "site", "", typedPassword); resp.Result["match"] != false {
+	wrong := map[string]string{"username": siteUser, "password": typed}
+	if resp := verify(d, "", "site", "", wrong); resp.Result["match"] != false {
 		t.Fatalf("mismatch: %+v", resp)
 	}
 	first := v.sess.VerifyBackoff()
 	settleVerify(t, v)
-	if resp := verify(d, "", "known", "", dbPassword); resp.Result["match"] != true {
+	if resp := verify(d, "", "known", "", map[string]string{"username": "carol", "password": dbPassword}); resp.Result["match"] != true {
 		t.Fatalf("match on another credential: %+v", resp)
 	}
 	if v.sess.VerifyBackoff() != 0 {
@@ -253,7 +402,7 @@ func TestCredVerifyMatchDoesNotResetFailures(t *testing.T) {
 	}
 	// Knowing one stored value does not buy a fresh set of guesses at another:
 	// the next mismatch is the second one, with the longer wait.
-	if resp := verify(d, "", "site", "", typedPassword); resp.Result["match"] != false {
+	if resp := verify(d, "", "site", "", wrong); resp.Result["match"] != false {
 		t.Fatalf("second mismatch: %+v", resp)
 	}
 	if second := v.sess.VerifyBackoff(); second <= first {
@@ -265,22 +414,23 @@ func TestCredVerifyFifthMismatchStopsDaemon(t *testing.T) {
 	d := newTestDaemon(t)
 	v := shortBackoff(t, d, "")
 	initVault(t, d, "", "pass-verify")
-	addTyped(t, d, "", "web", "site", map[string]any{"username": "alice", "password": sitePassword})
+	addTyped(t, d, "", "web", "site", map[string]any{"username": siteUser, "password": sitePassword})
 	addTyped(t, d, "", "web", "known", map[string]any{"username": "carol", "password": dbPassword})
 
+	wrong := map[string]string{"username": siteUser, "password": typed}
 	for i := 1; i < 5; i++ {
-		if resp := verify(d, "", "site", "", typedPassword); !resp.OK || resp.Result["match"] != false {
+		if resp := verify(d, "", "site", "", wrong); !resp.OK || resp.Result["match"] != false {
 			t.Fatalf("mismatch %d: %+v", i, resp)
 		}
 		settleVerify(t, v)
 		if i == 3 {
 			// A match in between must not reopen the count.
-			if resp := verify(d, "", "known", "", dbPassword); resp.Result["match"] != true {
+			if resp := verify(d, "", "known", "", map[string]string{"username": "carol", "password": dbPassword}); resp.Result["match"] != true {
 				t.Fatalf("match between mismatches: %+v", resp)
 			}
 		}
 	}
-	resp := verify(d, "", "site", "", typedPassword)
+	resp := verify(d, "", "site", "", wrong)
 	if resp.OK || resp.Error == nil || resp.Error.Code != protocol.CodeMismatch ||
 		!strings.Contains(resp.Error.Message, "daemon stopping") {
 		t.Fatalf("fifth mismatch: %+v", resp)
@@ -296,7 +446,8 @@ func TestCredVerifyFifthMismatchStopsDaemon(t *testing.T) {
 			t.Fatal("a stopping daemon left the vault unlocked")
 		}
 	}
-	if resp := verify(d, "", "site", "", sitePassword); resp.OK || resp.Error.Code != protocol.CodeLocked {
+	right := map[string]string{"username": siteUser, "password": sitePassword}
+	if resp := verify(d, "", "site", "", right); resp.OK || resp.Error.Code != protocol.CodeLocked {
 		t.Fatalf("verify on a stopped daemon: %+v", resp)
 	}
 	// Five answers, no more: every mismatch is on record.
@@ -314,14 +465,16 @@ func TestCredVerifyFifthMismatchStopsDaemon(t *testing.T) {
 func TestCredVerifyAnswersOneRequestAtATime(t *testing.T) {
 	d := newTestDaemon(t)
 	v := initVault(t, d, "", "pass-verify")
-	addTyped(t, d, "", "web", "site", map[string]any{"username": "alice", "password": sitePassword})
+	addTyped(t, d, "", "web", "site", map[string]any{"username": siteUser, "password": sitePassword})
 
 	// A burst of parallel guesses must not each slip past the backoff before
 	// the first of them is recorded: one is answered, the rest wait.
 	const parallel = 16
 	results := make(chan protocol.Response, parallel)
 	for i := 0; i < parallel; i++ {
-		go func() { results <- verify(d, "", "site", "", typedPassword) }()
+		go func() {
+			results <- verify(d, "", "site", "", map[string]string{"username": siteUser, "password": typed})
+		}()
 	}
 	answered, refused := 0, 0
 	for i := 0; i < parallel; i++ {
@@ -343,26 +496,41 @@ func TestCredVerifyAnswersOneRequestAtATime(t *testing.T) {
 func TestCredVerifyUnlockClearsBackoff(t *testing.T) {
 	d := newTestDaemon(t)
 	v := initVault(t, d, "", "pass-verify")
-	addTyped(t, d, "", "web", "site", map[string]any{"username": "alice", "password": sitePassword})
+	// The vault locks by itself after a short idle time, rather than through
+	// `lock` followed at once by `unlock`: a lock reaches the store through a
+	// callback of its own, which may land after the next unlock.
+	v.sess = session.New(session.Config{IdleTimeout: 300 * time.Millisecond, HardTimeout: time.Hour})
+	v.sess.OnLock(func() { v.store.Lock(); v.redactor.Reset() })
+	if resp := d.dispatch(protocol.Request{Op: "unlock", Args: map[string]any{"password": "pass-verify"}}); !resp.OK {
+		t.Fatalf("unlock: %+v", resp.Error)
+	}
+	addTyped(t, d, "", "web", "site", map[string]any{"username": siteUser, "password": sitePassword})
 
-	if resp := verify(d, "", "site", "", typedPassword); resp.Result["match"] != false {
+	wrong := map[string]string{"username": siteUser, "password": typed}
+	right := map[string]string{"username": siteUser, "password": sitePassword}
+	if resp := verify(d, "", "site", "", wrong); resp.Result["match"] != false {
 		t.Fatalf("mismatch: %+v", resp)
 	}
 	if v.sess.VerifyBackoff() == 0 {
 		t.Fatal("mismatch did not start a backoff")
 	}
-	// A master password is what buys another set of attempts.
-	d.dispatch(protocol.Request{Op: "lock"})
-	if resp := verify(d, "", "site", "", sitePassword); resp.OK || resp.Error.Code != protocol.CodeLocked {
+	// The idle timeout is noticed on the next use; the lock reaches the store
+	// through the callback.
+	for v.store.IsUnlocked() {
+		v.sess.IsUnlocked()
+		time.Sleep(5 * time.Millisecond)
+	}
+	if resp := verify(d, "", "site", "", right); resp.OK || resp.Error.Code != protocol.CodeLocked {
 		t.Fatalf("verify on a locked vault: %+v", resp)
 	}
+	// A master password is what buys another set of attempts.
 	if resp := d.dispatch(protocol.Request{Op: "unlock", Args: map[string]any{"password": "pass-verify"}}); !resp.OK {
 		t.Fatalf("unlock: %+v", resp.Error)
 	}
 	if remaining := v.sess.VerifyBackoff(); remaining != 0 {
 		t.Fatalf("unlock left the verify backoff running: %v", remaining)
 	}
-	resp := verify(d, "", "site", "", typedPassword)
+	resp := verify(d, "", "site", "", wrong)
 	if !resp.OK || resp.Result["retry_after"] != 1 {
 		t.Fatalf("count did not restart after unlock: %+v", resp)
 	}
@@ -371,12 +539,15 @@ func TestCredVerifyUnlockClearsBackoff(t *testing.T) {
 func TestCredVerifyAuditFailsClosed(t *testing.T) {
 	d := newTestDaemon(t)
 	v := initVault(t, d, "", "pass-verify")
-	addTyped(t, d, "", "web", "site", map[string]any{"username": "alice", "password": sitePassword})
+	addTyped(t, d, "", "web", "site", map[string]any{"username": siteUser, "password": sitePassword})
 
 	good := v.auditPath
 	v.auditPath = filepath.Join(v.dir, "missing-directory", "audit.log")
-	for _, value := range []string{sitePassword, typedPassword} {
-		resp := verify(d, "", "site", "", value)
+	for _, values := range []map[string]string{
+		{"username": siteUser, "password": sitePassword},
+		{"username": siteUser, "password": typed},
+	} {
+		resp := verify(d, "", "site", "", values)
 		if resp.OK || resp.Error == nil || resp.Error.Code != protocol.CodeInternal ||
 			!strings.Contains(resp.Error.Message, "audit write failed") {
 			t.Fatalf("answer given while the audit log was unwritable: %+v", resp)
@@ -390,7 +561,7 @@ func TestCredVerifyAuditFailsClosed(t *testing.T) {
 	}
 
 	v.auditPath = good
-	if resp := verify(d, "", "site", "", sitePassword); !resp.OK || resp.Result["match"] != true {
+	if resp := verify(d, "", "site", "", map[string]string{"username": siteUser, "password": sitePassword}); !resp.OK || resp.Result["match"] != true {
 		t.Fatalf("verify after the audit log came back: %+v", resp)
 	}
 }
@@ -400,22 +571,23 @@ func TestCredVerifyIsPerVault(t *testing.T) {
 	alpha := shortBackoff(t, d, "alpha")
 	initVault(t, d, "alpha", "pass-alpha")
 	beta := initVault(t, d, "beta", "pass-beta")
-	addTyped(t, d, "alpha", "web", "site", map[string]any{"username": "alice", "password": sitePassword})
-	addTyped(t, d, "beta", "web", "site", map[string]any{"username": "alice", "password": dbPassword})
+	addTyped(t, d, "alpha", "web", "site", map[string]any{"username": siteUser, "password": sitePassword})
+	addTyped(t, d, "beta", "web", "site", map[string]any{"username": siteUser, "password": dbPassword})
 
 	// The same label names a different value in each vault, so alpha's
 	// password is a mismatch in beta.
-	if resp := verify(d, "beta", "site", "", sitePassword); !resp.OK || resp.Result["match"] != false {
+	alphaLogin := map[string]string{"username": siteUser, "password": sitePassword}
+	if resp := verify(d, "beta", "site", "", alphaLogin); !resp.OK || resp.Result["match"] != false {
 		t.Fatalf("beta answered with alpha's value: %+v", resp)
 	}
 	if beta.sess.VerifyBackoff() == 0 {
 		t.Fatal("beta did not back off")
 	}
 	// Beta's backoff leaves alpha alone, and the other way round.
-	if resp := verify(d, "alpha", "site", "", sitePassword); !resp.OK || resp.Result["match"] != true {
+	if resp := verify(d, "alpha", "site", "", alphaLogin); !resp.OK || resp.Result["match"] != true {
 		t.Fatalf("alpha was held back by beta's failure: %+v", resp)
 	}
-	if resp := verify(d, "alpha", "site", "", typedPassword); resp.Result["match"] != false {
+	if resp := verify(d, "alpha", "site", "", map[string]string{"username": siteUser, "password": typed}); resp.Result["match"] != false {
 		t.Fatalf("alpha mismatch: %+v", resp)
 	}
 	if alpha.sess.VerifyBackoff() == 0 || beta.sess.VerifyBackoff() == 0 {

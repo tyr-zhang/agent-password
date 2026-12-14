@@ -2,12 +2,8 @@ package executor
 
 import (
 	"context"
-	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha1"
-	"encoding/base32"
 	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -211,12 +207,8 @@ func fillValue(cred *store.Credential, field string) (string, error) {
 		switch field {
 		case "password":
 			value = s.Password
-		case "totp":
-			return totp(s.TOTPSeed)
 		case "username":
 			value = s.Username
-		case "url":
-			value = s.URL
 		default:
 			return "", fmt.Errorf("executor: unknown fill field %q", field)
 		}
@@ -250,23 +242,4 @@ func fillValue(cred *store.Credential, field string) (string, error) {
 		return "", errors.New("executor: credential has no value for that field")
 	}
 	return value, nil
-}
-
-func totp(seed string) (string, error) {
-	seed = strings.ToUpper(strings.TrimSpace(strings.ReplaceAll(seed, " ", "")))
-	key, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(seed)
-	if err != nil {
-		key, err = base32.StdEncoding.DecodeString(seed)
-		if err != nil {
-			return "", fmt.Errorf("executor: invalid TOTP seed: %w", err)
-		}
-	}
-	var counter [8]byte
-	binary.BigEndian.PutUint64(counter[:], uint64(time.Now().Unix()/30))
-	mac := hmac.New(sha1.New, key)
-	mac.Write(counter[:])
-	sum := mac.Sum(nil)
-	off := sum[len(sum)-1] & 0x0f
-	code := binary.BigEndian.Uint32(sum[off:off+4]) & 0x7fffffff
-	return fmt.Sprintf("%06d", code%1000000), nil
 }

@@ -60,7 +60,7 @@ func init() {
 		},
 	})
 	register(&Command{
-		Name: "fill", Group: "Actions (AI)", Syntax: "agent-pwd fill --cred <label/id> --field password|totp|username|<VAR>",
+		Name: "fill", Group: "Actions (AI)", Syntax: "agent-pwd fill --cred <label/id> --field username|password|<VAR>",
 		Summary: "issue a one-shot, expiring handle; never returns the secret itself",
 		Flags: []Flag{{Name: "cred", Summary: "credential label or id"},
 			{Name: "field", Summary: "field to inject (repeatable; one handle can carry several)", Default: "password"}},

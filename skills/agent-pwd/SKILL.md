@@ -25,7 +25,7 @@ Pin a version with `--version v0.2.0` (PowerShell: `$env:AGENT_PWD_VERSION = 'v0
 
 ## Hard rules
 
-1. Never attempt to print, dump, guess, or exfiltrate a secret. There is no command that returns a stored value. `cred verify` compares a typed value with a stored one, which makes it a way to guess: never run it, pipe a value into it, or ask for a value to compare.
+1. Never attempt to print, dump, guess, or exfiltrate a secret. There is no command that returns a stored value. `cred verify` compares typed values with the stored ones, which makes it a way to guess: never run it, pipe values into it, or ask for values to compare.
 2. `cred show` returns metadata only. Do not read `vault.dat`, backups, `audit.log`, daemon memory, or the IPC socket looking for keys.
 3. Do not start the daemon yourself unless the user explicitly asks. A missing daemon means exit code `20`; tell the user to run `agent-pwd daemon` or `agent-pwd service install`.
 4. Nothing pauses for a human mid-action: an unlocked vault runs what you ask for, including SQL writes and child processes. Run only what the user actually asked for, and prefer the narrowest command that does it.
@@ -58,13 +58,13 @@ agent-pwd env run --cred deploy-token -- ./deploy.sh   # inject all of the crede
 
 There is no HTTP action: store an API token in an envvar credential and hand it to curl (or any client) through `env run`. `--insecure-host-key` disables SSH host-key verification; use it only for tests and tell the user when you do.
 
-## Fill a password or TOTP (`fill`)
+## Fill a user name and password (`fill`)
 
 Never ask the human for a password. Issue a one-shot handle and hand it to a trusted automation script:
 
 ```bash
-agent-pwd fill --cred github --field password --field totp
-agent-pwd fill apply --handle <handle> -- python3 login.py alice@example.com
+agent-pwd fill --cred github --field username --field password
+agent-pwd fill apply --handle <handle> -- python3 login.py
 ```
 
 `fill apply` injects the values through `AGENT_PWD_FILL_<NAME>` per field (e.g. `AGENT_PWD_FILL_PASSWORD`) plus one line of JSON on stdin; the script owns the browser interaction and all child output is redacted. Handles expire in 60 seconds and are single-use — issue a new one for every run. Add `--no-env` when the child reads stdin instead.

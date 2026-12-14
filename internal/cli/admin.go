@@ -92,14 +92,15 @@ func init() {
 	})
 	register(&Command{
 		Name: "cred verify", Group: "Management (human)",
-		Syntax:  "agent-pwd cred verify <label/id> [--field password|<VAR>]",
-		Summary: "compare a value you type in a terminal with the stored one; reports only whether they match",
-		Flags:   []Flag{{Name: "field", Summary: "value to compare: password (default), or a variable name for envvar"}},
+		Syntax:  "agent-pwd cred verify <label/id> [--field <name>]",
+		Summary: "compare values you type in a terminal with the stored ones; reports only whether they match",
+		Flags:   []Flag{{Name: "field", Summary: "compare this one field; without it the login fields are compared together"}},
 		Doc: []string{
-			"Run it in your own terminal: the value is read with echo off, has no flag, cannot be piped and never reaches an agent.",
-			`A match prints {"match": true}; a mismatch prints {"match": false} and exits 1.`,
+			"Run it in your own terminal: every value is typed at a prompt, has no flag, cannot be piped and never reaches an agent.",
+			"Without --field, a web credential compares username and password together, and an ssh or db credential server_user and password.",
+			`A match prints {"match": true}; a mismatch prints {"match": false} and exits 1, without saying which value differs.`,
 			"Each mismatch backs the next attempt off (1s, 2s, 4s, 8s) and the fifth stops the daemon.",
-			"A match shows only that the vault holds what you typed, not that the service still accepts the value.",
+			"A match shows only that the vault holds what you typed, not that the service still accepts it.",
 		},
 		Run: cmdCredVerify,
 	})
@@ -322,8 +323,7 @@ func promptSecret(c *Context, kind store.Kind) (store.Secret, error) {
 			name   string
 			target *string
 			hidden bool
-		}{{"username", &s.Username, false}, {"password", &s.Password, true},
-			{"totp_seed (optional)", &s.TOTPSeed, false}, {"url (optional)", &s.URL, false}}
+		}{{"username", &s.Username, false}, {"password", &s.Password, true}}
 	case store.KindSSH:
 		fields = []struct {
 			name   string
@@ -428,32 +428,71 @@ func parsePort(text string) int {
 func cmdCredVerify(c *Context) int {
 	ref := c.Arg(0)
 	if ref == "" {
-		return c.Fail(1, c.T("usage: cred verify <label/id> [--field password|<VAR>]"))
+		return c.Fail(1, c.T("usage: cred verify <label/id> [--field <name>]"))
 	}
-	value, err := readVerifyValue(c, ref)
-	if err != nil {
-		return c.Fail(1, err.Error())
+	// Without a terminal nothing can be typed, so the daemon is not asked.
+	if !stdinIsTerminal() {
+		return c.Fail(1, c.T("cred verify needs a terminal: type the values yourself, never pipe them or hand them to an agent"))
 	}
-	return submitVerify(c, ref, c.String("field", ""), value)
+	field := c.String("field", "")
+	// Ask first what this credential compares, so nothing is typed into a
+	// command that would stop anyway: an unknown label, a locked vault, or
+	// the wait left by an earlier mismatch.
+	plan, e := callDaemon("cred.verify", verifyArgs(ref, field, nil))
+	if e != nil {
+		return emit(c, plan, e)
+	}
+	names, _ := plan["fields"].([]any)
+	if len(names) == 0 {
+		return c.Fail(1, c.T("daemon response names nothing to compare"))
+	}
+	values := make(map[string]any, len(names))
+	for _, n := range names {
+		name, _ := n.(string)
+		if name == "" {
+			return c.Fail(1, c.T("daemon response names nothing to compare"))
+		}
+		value, err := readVerifyValue(c, ref, name)
+		if err != nil {
+			return c.Fail(1, err.Error())
+		}
+		values[name] = value
+	}
+	return submitVerify(c, ref, field, values)
 }
 
-// Terminal access for `cred verify` goes through two variables so tests can
-// cover both the refusal and the hidden read without a pseudo-terminal.
+// Terminal access for `cred verify` goes through these variables so tests can
+// cover both reads and the refusal without a pseudo-terminal.
 var (
 	stdinIsTerminal = func() bool { return term.IsTerminal(int(os.Stdin.Fd())) }
 	readHiddenLine  = func() ([]byte, error) { return term.ReadPassword(int(os.Stdin.Fd())) }
+	readEchoedLine  = func() ([]byte, error) {
+		line, err := stdinReader.ReadString('\n')
+		if err != nil && err != io.EOF {
+			return nil, err
+		}
+		return []byte(strings.TrimRight(line, "\r\n")), nil
+	}
 )
 
-// readVerifyValue reads the value for `cred verify` from the terminal with
-// echo off. Anything that is not a terminal is refused: the value must be
-// typed by a person, never piped, scripted or relayed through an agent.
-func readVerifyValue(c *Context, ref string) (string, error) {
+// readVerifyValue reads the value of one field for `cred verify` from the
+// terminal. A user name is shown while it is typed, as when it is stored;
+// every other value is read with echo off. Anything that is not a terminal is
+// refused: the values must be typed by a person, never piped, scripted or
+// relayed through an agent.
+func readVerifyValue(c *Context, ref, field string) (string, error) {
 	if !stdinIsTerminal() {
-		return "", errors.New(c.T("cred verify needs a terminal: type the value yourself, never pipe it or hand it to an agent"))
+		return "", errors.New(c.T("cred verify needs a terminal: type the values yourself, never pipe them or hand them to an agent"))
 	}
-	fmt.Fprint(c.Stderr, c.T("value to compare for %s: ", ref))
-	b, err := readHiddenLine()
-	fmt.Fprintln(c.Stderr)
+	fmt.Fprint(c.Stderr, c.T("%s (%s): ", field, ref))
+	var b []byte
+	var err error
+	if field == "username" || field == "server_user" {
+		b, err = readEchoedLine()
+	} else {
+		b, err = readHiddenLine()
+		fmt.Fprintln(c.Stderr)
+	}
 	if err != nil {
 		return "", errors.New(c.T("could not read the value: %s", err.Error()))
 	}
@@ -463,21 +502,30 @@ func readVerifyValue(c *Context, ref string) (string, error) {
 	return string(b), nil
 }
 
-// callDaemon is the transport `submitVerify` talks through; tests replace it
+// callDaemon is the transport `cred verify` talks through; tests replace it
 // so they need no daemon. Only the integration tests start one: the daemon's
 // IPC endpoint is named per user on Windows and Linux, so two test binaries
 // starting daemons side by side would replace each other's endpoint.
 var callDaemon = Call
 
-// submitVerify asks the daemon to compare value with the stored one. A
-// mismatch is a complete answer rather than a failure to run, so it prints
-// the result object like a match does and still exits non-zero.
-func submitVerify(c *Context, ref, field, value string) int {
-	args := map[string]any{"id": ref, "value": value}
+// verifyArgs is one `cred.verify` request: the credential, the field named
+// on the command line if any, and the typed values once there are any.
+func verifyArgs(ref, field string, values map[string]any) map[string]any {
+	args := map[string]any{"id": ref}
 	if field != "" {
 		args["field"] = field
 	}
-	result, e := callDaemon("cred.verify", args)
+	if len(values) > 0 {
+		args["values"] = values
+	}
+	return args
+}
+
+// submitVerify asks the daemon to compare the typed values with the stored
+// ones. A mismatch is a complete answer rather than a failure to run, so it
+// prints the result object like a match does and still exits non-zero.
+func submitVerify(c *Context, ref, field string, values map[string]any) int {
+	result, e := callDaemon("cred.verify", verifyArgs(ref, field, values))
 	if e != nil {
 		return emit(c, result, e)
 	}

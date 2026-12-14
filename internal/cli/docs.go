@@ -25,7 +25,7 @@ Never try to print, dump, guess or exfiltrate a plaintext secret. There is no ` 
 	contractCannot = `### What you cannot do
 - ` + "`cred show`" + ` returns metadata only; reading vault.dat or audit.log never yields plaintext.
 - Probing daemon memory or the IPC socket for keys is outside the CLI contract and will not help.
-- ` + "`cred verify`" + ` is a human's way to check a stored value: never run it, feed it a value, or ask for one to compare.
+- ` + "`cred verify`" + ` is a human's way to check stored values: never run it, feed it values, or ask for any to compare.
 - Nothing asks a human mid-action: an unlocked vault runs what you request, so request only what the
   user asked for. A locked vault (exit 20) means you must ask the user to unlock it; never try to work around it.`
 

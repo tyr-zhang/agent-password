@@ -194,7 +194,7 @@ Interactive field order by kind:
 
 | Kind | Prompted fields | Hidden fields |
 |---|---|---|
-| `web` | `username`, `password`, `totp_seed (optional)`, `url (optional)` | `password` |
+| `web` | `username`, `password` | `password` |
 | `ssh` | `host`, `port (optional)`, `server_user`, `password (or leave empty for key)`, `private_key (optional)`, `key_path (optional)`, `passphrase (optional)` | `password`, `private_key`, `passphrase` |
 | `db` | `protocol (mysql/postgres)`, `host`, `port (optional)`, `server_user`, `password`, `database (optional)` | `password` |
 | `redis` | `host`, `port (optional)`, `password (optional)` | `password` |
@@ -206,8 +206,6 @@ For automation use `--secret` with a JSON object. All fields are optional at the
 |---|---|---|---|---|
 | `username` | string | `web` | yes | Login name |
 | `password` | string | `web`, `ssh`, `db`, `redis` | `web`/`db` yes | For `ssh`, one of password/private key/key path is required; optional for `redis` |
-| `totp_seed` | string | `web` | no | Base32 TOTP seed used by `fill --field totp` |
-| `url` | string | `web` | no | Optional site URL |
 | `protocol` | string | `db` | yes | `mysql`, or `postgres`/`postgresql` |
 | `host` | string | `ssh`, `db`, `redis` | yes | Hostname or IP |
 | `port` | number | `ssh`, `db`, `redis` | no | TCP port; defaults are 22 (ssh), 3306 (mysql), 5432 (postgres), 6379 (redis) |
@@ -226,11 +224,11 @@ Concrete example for every kind:
 
 ```bash
 # web: interactive (hidden password prompt)
-agent-pwd cred add web github --tags work,2fa
+agent-pwd cred add web github --tags work
 
 # web: automation
 agent-pwd cred add web github \
-  --secret '{"username":"alice@example.com","password":"<password>","totp_seed":"JBSWY3DPEHPK3PXP","url":"https://github.com"}'
+  --secret '{"username":"alice@example.com","password":"<password>"}'
 
 # db: interactive (port is prompted like other fields)
 agent-pwd cred add db prod-mysql
@@ -281,14 +279,15 @@ agent-pwd cred rm github             # by label
 agent-pwd cred rm cred_ab12cd34ef567890
 ```
 
-Check a stored value yourself:
+Check a stored login yourself:
 
 ```bash
-agent-pwd cred verify github                         # type the password; only match or mismatch is reported
+agent-pwd cred verify github                              # type the user name and the password
+agent-pwd cred verify github --field password             # one field on its own
 agent-pwd cred verify deploy-token --field DEPLOY_TOKEN   # envvar: name the variable
 ```
 
-`cred verify` compares a value you type in a terminal with the stored one and answers `{"match": true}` (exit 0), or `{"match": false}` with `retry_after` (exit 1). Nothing else is reported: the value appears in no output and not in `audit.log`. The value must be typed; it has no flag, and without a terminal the command refuses, so it cannot be piped, scripted or driven by an agent. Only password-like values can be compared: the `password` of a `web`, `ssh`, `db` or `redis` credential, or one variable of an `envvar` credential (its only variable when there is just one). Every mismatch backs the next attempt off, and the fifth stops the daemon (section 3). A match shows that the vault holds the value you typed, not that a service still accepts it; for that, use the real action, such as `agent-pwd ssh exec --cred bastion -- true`.
+`cred verify` compares values you type in a terminal with the stored ones and answers `{"match": true}` (exit 0), or `{"match": false}` with `retry_after` (exit 1). It does not say which value differs. Nothing else is reported: the values appear in no output and not in `audit.log`. Without `--field` the whole login is compared: `username` and `password` for a `web` credential, `server_user` and `password` for `ssh` and `db`; a `redis` credential has only a `password`, and an `envvar` credential its one variable. `--field username` or `--field password` compares that field alone. The command asks the daemon first what to type, so nothing is typed for an unknown label, a locked vault, or the wait left by an earlier mismatch. The values must be typed: they have no flag, and without a terminal the command refuses, so it cannot be piped, scripted or driven by an agent. A user name is shown while it is typed; every other value is hidden. Every mismatch backs the next attempt off, and the fifth stops the daemon (section 3). A match shows that the vault holds what you typed, not that a service still accepts it; for that, use the real action, such as `agent-pwd ssh exec --cred bastion -- true`.
 
 Backups and restore:
 
@@ -371,7 +370,7 @@ There is no command to print the stored values. If a child echoes one, the daemo
 
 Child processes (`env run` and `fill apply`) start in the directory you ran the command from, so relative paths like `./deploy.sh` work even though the daemon's own working directory is `/`.
 
-### Web password and TOTP filling with `fill`
+### Web login filling with `fill`
 
 `fill` never returns a secret. It issues an opaque, one-shot, expiring handle; `fill apply` consumes it and injects the value into a trusted child process through both `stdin` and `AGENT_PWD_FILL`.
 
@@ -381,13 +380,9 @@ agent-pwd fill --cred github --field password
 
 agent-pwd fill apply --handle <handle> -- ./browser-login.sh alice@example.com
 
-# 2FA: generate the current 6-digit TOTP from the web credential's totp_seed
-agent-pwd fill --cred github --field totp
-agent-pwd fill apply --handle <handle> -- ./enter-otp.sh
-
-# password and the current TOTP code in one child process
-agent-pwd fill --cred github --field password --field totp
-# -> {"handle":"<handle>","fields":["password","totp"],...}
+# the user name and the password in one child process
+agent-pwd fill --cred github --field username --field password
+# -> {"handle":"<handle>","fields":["username","password"],...}
 agent-pwd fill apply --handle <handle> -- python3 ./login.py
 ```
 
@@ -396,7 +391,7 @@ Repeat `--field` to put several values of one credential in a single handle (at 
 | Handle holds | Environment | stdin |
 |---|---|---|
 | one field | `AGENT_PWD_FILL` and `AGENT_PWD_FILL_<NAME>` | the raw value plus a newline |
-| several fields | `AGENT_PWD_FILL_<NAME>` for each field | one line of JSON, e.g. `{"password":"…","totp":"…"}` |
+| several fields | `AGENT_PWD_FILL_<NAME>` for each field | one line of JSON, e.g. `{"username":"…","password":"…"}` |
 | any, with `--no-env` | nothing | as above |
 
 `<NAME>` is the field name upper-cased with every non-alphanumeric character replaced by `_`: `password` → `AGENT_PWD_FILL_PASSWORD`, an `envvar` variable `DEPLOY_TOKEN` → `AGENT_PWD_FILL_DEPLOY_TOKEN`. Two fields that would collide on one variable name are rejected when the handle is issued. Because `AGENT_PWD_FILL_<NAME>` is set in the single-field case too, a child script can be written once and work for either shape.
@@ -407,7 +402,7 @@ Field mapping:
 
 | Credential kind | Supported `--field` values |
 |---|---|
-| `web` | `password` (default), `totp`, `username` |
+| `web` | `username`, `password` |
 | `ssh`, `db`, `redis` | `password` |
 | `envvar` | a stored variable name (`--field DEPLOY_TOKEN`), or `value` when the credential holds exactly one variable |
 
@@ -467,8 +462,8 @@ Language precedence is `--lang` > `AGENT_PWD_LANG` > `en`. `--lang zh-CN` and `-
 | Exit `20`, "vault is locked; run agent-pwd unlock" | Session idle (8h), hard (one year), or `--duration` timeout elapsed, `lock` was called, or a daemon restart cleared memory | Run `agent-pwd unlock`; review `AGENT_PWD_IDLE_TIMEOUT` / `AGENT_PWD_HARD_TIMEOUT` at startup. |
 | "too many failed attempts; retry in Ns" | A wrong master password or a `cred verify` mismatch triggered backoff | Wait the indicated seconds; `status` shows `failures` for master-password attempts only. Five failures of one kind stop the daemon — restart it deliberately. |
 | "wrong master password" during `rotate-password` | Supplied current password is wrong | Use the current password; the failure also counts toward backoff. |
-| `cred verify` reports "needs a terminal" | Standard input is not a terminal: the value was piped, or a script or agent ran the command | Run it yourself in a terminal. The value has no flag on purpose. |
-| `cred verify` prints `"match": false` | The typed value differs from the stored one, or the credential holds another value than expected | Retype carefully. Each mismatch lengthens the wait; a successful `unlock` starts the count over. |
+| `cred verify` reports "needs a terminal" | Standard input is not a terminal: the values were piped, or a script or agent ran the command | Run it yourself in a terminal. The values have no flag on purpose. |
+| `cred verify` prints `"match": false` | A typed value differs from the stored one, or the credential holds another value than expected | Retype carefully. Each mismatch lengthens the wait; a successful `unlock` starts the count over. |
 | Exit `40` / `NOT_FOUND`, "credential not found" | Wrong `--cred` value, or the credential was removed/overwritten | Check `agent-pwd cred list`; use the current label or the `cred_...` ID. |
 | `CORRUPT` on unlock, `audit_ok: false` | Broken audit hash chain | Run `agent-pwd audit verify` and inspect `doctor`; restore a reviewed backup if needed. Do not edit `audit.log`. |
 | "unknown, used or expired fill handle" | Handle already consumed, expired (60s default), or session/client changed | Issue a new `fill` handle and apply it with the same client within the TTL; check `AGENT_PWD_FILL_TTL`. |
@@ -489,7 +484,7 @@ Protected by design:
 - A copied vault cannot be read without the master password; Argon2id protects it offline.
 - Audit rewriting, deletion, or reordering is detectable through the hash chain.
 - Session keys are zeroized on lock, idle timeout, hard timeout, daemon stop, and failed audit writes.
-- `cred verify` answers one bit per attempt, only for a value typed at a terminal, at most five times per unlock, with every attempt audited.
+- `cred verify` answers one bit per attempt, only for values typed at a terminal, at most five times per unlock, with every attempt audited.
 
 Explicitly out of scope:
 
@@ -512,12 +507,12 @@ There is no approval step and no policy engine: an unlocked vault executes whate
 | Vaults | `agent-pwd --vault <name> <command>` (default `default`, also `AGENT_PWD_VAULT`); `agent-pwd vault list` |
 | Add credentials | `agent-pwd cred add <web|ssh|db|redis|envvar> <label> [--secret JSON] [--tags a,b] [--port N]` |
 | List / show / remove / restore | `agent-pwd cred list` / `agent-pwd cred show <label/id>` / `agent-pwd cred rm <label/id>` / `agent-pwd cred restore --from <backup>` |
-| Check a stored value | `agent-pwd cred verify <label/id> [--field password|<VAR>]` (type the value; terminal only) |
+| Check a stored login | `agent-pwd cred verify <label/id> [--field <name>]` (type the values; terminal only) |
 | SSH | `agent-pwd ssh exec --cred <label/id> -- '<command>' [--insecure-host-key]` |
 | SQL | `agent-pwd sql query --cred <label/id> -- '<SQL>' [--arg v]...` |
 | Redis | `agent-pwd redis cmd --cred <label/id> -- '<command>' [--arg v]...` |
 | Environment injection | `agent-pwd env run --cred <label/id> -- <command...>` |
-| Fill / apply | `agent-pwd fill --cred <label/id> --field password|totp|username|<VAR>` (repeatable); `agent-pwd fill apply --handle <h> [--no-env] -- <command...>` |
+| Fill / apply | `agent-pwd fill --cred <label/id> --field username|password|<VAR>` (repeatable); `agent-pwd fill apply --handle <h> [--no-env] -- <command...>` |
 | Audit / health | `agent-pwd audit tail [--n 50]` / `agent-pwd audit verify` / `agent-pwd doctor` |
 | Change master password | `agent-pwd rotate-password [--new-salt]` |
 | Machine contract / help / language | `agent-pwd docs [--format md|json]`; `agent-pwd help`; `agent-pwd --lang en|zh-CN <command>` |

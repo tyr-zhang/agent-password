@@ -451,7 +451,8 @@ func TestTwoVaultsThroughCLI(t *testing.T) {
 // TestCredVerifyThroughIPC drives `cred verify` from the CLI into the daemon
 // over the real socket, through Call: the transport the command uses. A
 // terminal cannot be faked from outside the cli package, so the terminal
-// gate and the rendering of answers are covered there, without a daemon.
+// gate, the prompts and the rendering of answers are covered there, without
+// a daemon.
 func TestCredVerifyThroughIPC(t *testing.T) {
 	home := t.TempDir()
 	if err := os.Chmod(home, 0o700); err != nil {
@@ -474,56 +475,71 @@ func TestCredVerifyThroughIPC(t *testing.T) {
 	mustRun(t, "unlock", "--password", master)
 
 	const (
+		siteUser = "ipc-user@example.com"
 		sitePass = "ipc-site-canary-8642"
 		token    = "ipc-token-canary-9753"
 		typed    = "ipc-typed-value-1357"
 	)
 	mustRun(t, "cred", "add", "web", "site",
-		"--secret", `{"username":"alice","password":"`+sitePass+`"}`)
+		"--secret", `{"username":"`+siteUser+`","password":"`+sitePass+`"}`)
 	mustRun(t, "cred", "add", "envvar", "deploy",
 		"--secret", `{"vars":{"DEPLOY_TOKEN":"`+token+`","OTHER":"x"}}`)
 
-	// A match carries the one bit and nothing else.
-	res, cerr := cli.Call("cred.verify", map[string]any{"id": "site", "value": sitePass})
+	// The first step names what to type. It compares nothing.
+	plan, cerr := cli.Call("cred.verify", map[string]any{"id": "site"})
+	if cerr != nil {
+		t.Fatalf("what site compares: %v", cerr)
+	}
+	if fields, _ := plan["fields"].([]any); len(fields) != 2 || fields[0] != "username" || fields[1] != "password" {
+		t.Fatalf("a web credential should compare the whole login: %v", plan)
+	}
+
+	// A match carries the one bit and nothing else, and needs the whole login.
+	res, cerr := cli.Call("cred.verify", map[string]any{"id": "site",
+		"values": map[string]string{"username": siteUser, "password": sitePass}})
 	if cerr != nil || res["match"] != true || len(res) != 1 {
 		t.Fatalf("match: %+v %v", res, cerr)
 	}
-	res, cerr = cli.Call("cred.verify", map[string]any{"id": "deploy", "field": "DEPLOY_TOKEN", "value": token})
+	res, cerr = cli.Call("cred.verify", map[string]any{"id": "deploy", "field": "DEPLOY_TOKEN",
+		"values": map[string]string{"DEPLOY_TOKEN": token}})
 	if cerr != nil || res["match"] != true || len(res) != 1 {
 		t.Fatalf("variable: %+v %v", res, cerr)
 	}
 
-	// A request that names nothing comparable is refused without an attempt.
-	if _, cerr = cli.Call("cred.verify", map[string]any{"id": "deploy", "value": token}); cerr == nil ||
-		cerr.Code != protocol.CodeBadArgs {
+	// A request that names nothing comparable, or types too little, is
+	// refused without an attempt.
+	if _, cerr = cli.Call("cred.verify", map[string]any{"id": "deploy",
+		"values": map[string]string{"DEPLOY_TOKEN": token}}); cerr == nil || cerr.Code != protocol.CodeBadArgs {
 		t.Fatalf("two variables, none named: %v", cerr)
 	}
-	if _, cerr = cli.Call("cred.verify", map[string]any{"id": "missing", "value": typed}); cerr == nil ||
-		cerr.Code != protocol.CodeNotFound {
+	if _, cerr = cli.Call("cred.verify", map[string]any{"id": "site",
+		"values": map[string]string{"username": siteUser}}); cerr == nil || cerr.Code != protocol.CodeBadArgs {
+		t.Fatalf("no password typed: %v", cerr)
+	}
+	if _, cerr = cli.Call("cred.verify", map[string]any{"id": "missing",
+		"values": map[string]string{"password": typed}}); cerr == nil || cerr.Code != protocol.CodeNotFound {
 		t.Fatalf("unknown credential: %v", cerr)
 	}
 
-	// A mismatch is an answer. The wait that follows holds the right value too.
-	res, cerr = cli.Call("cred.verify", map[string]any{"id": "site", "value": typed})
+	// A wrong user name alone is a mismatch, with the password right.
+	res, cerr = cli.Call("cred.verify", map[string]any{"id": "site",
+		"values": map[string]string{"username": typed, "password": sitePass}})
 	if cerr != nil || res["match"] != false || res["retry_after"] != float64(1) {
 		t.Fatalf("mismatch: %+v %v", res, cerr)
 	}
-	if _, cerr = cli.Call("cred.verify", map[string]any{"id": "site", "value": sitePass}); cerr == nil ||
+	// The wait that follows holds the right values too, and the first step as well.
+	right := map[string]string{"username": siteUser, "password": sitePass}
+	if _, cerr = cli.Call("cred.verify", map[string]any{"id": "site", "values": right}); cerr == nil ||
 		cerr.Code != protocol.CodeMismatch || cerr.RetryAfter < 1 {
 		t.Fatalf("the wait let a request through: %v", cerr)
 	}
-
-	// A locked vault answers before any comparison.
-	mustRun(t, "lock")
-	if _, cerr = cli.Call("cred.verify", map[string]any{"id": "site", "value": sitePass}); cerr == nil ||
-		cerr.Code != protocol.CodeLocked {
-		t.Fatalf("locked vault: %v", cerr)
+	if _, cerr = cli.Call("cred.verify", map[string]any{"id": "site"}); cerr == nil || cerr.Code != protocol.CodeMismatch {
+		t.Fatalf("the wait let the first step name the fields: %v", cerr)
 	}
 
 	// The audit trail holds what happened, not what was compared.
-	mustRun(t, "unlock", "--password", master)
 	trail := mustJSON(mustRun(t, "audit", "tail", "--n", "50"))
-	for _, secret := range []string{sitePass, token, typed, master} {
+	for _, secret := range []string{siteUser, sitePass, token, typed, master} {
 		if strings.Contains(trail, secret) {
 			t.Fatalf("audit tail leaked %q: %s", secret, trail)
 		}
@@ -532,5 +548,12 @@ func TestCredVerifyThroughIPC(t *testing.T) {
 		if !strings.Contains(trail, want) {
 			t.Fatalf("audit tail lacks %s: %s", want, trail)
 		}
+	}
+
+	// A locked vault answers before any comparison.
+	mustRun(t, "lock")
+	if _, cerr = cli.Call("cred.verify", map[string]any{"id": "site", "values": right}); cerr == nil ||
+		cerr.Code != protocol.CodeLocked {
+		t.Fatalf("locked vault: %v", cerr)
 	}
 }
