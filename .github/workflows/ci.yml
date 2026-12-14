@@ -53,7 +53,9 @@ jobs:
       - name: Check documentation links
         uses: lycheeverse/lychee-action@v2
         with:
-          args: --no-progress --exclude-status 429 --max-retries 2 --retry-wait-time 3 'README.md' 'docs/**/*.md'
+          # --accept replaces lychee's default success list, so that list is
+          # spelled out again; 429 is tolerated so a rate limit is not a broken link.
+          args: --no-progress --accept '100..=103,200..=299,429' --max-retries 2 --retry-wait-time 3 'README.md' 'docs/**/*.md'
           fail: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
