@@ -46,7 +46,11 @@ func genesis() []byte { return make([]byte, sha256.Size) }
 
 // Append writes one record with an exclusive lock and fsync before returning.
 func Append(path string, r *Record) error {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+	// The log is opened for reading as well as appending: on Windows a handle
+	// opened write-only with O_APPEND carries only FILE_APPEND_DATA, which
+	// LockFileEx rejects with access denied, so no record could ever be
+	// written there. GENERIC_READ satisfies the lock; appends are unchanged.
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0600)
 	if err != nil {
 		return fmt.Errorf("audit: open log: %w", err)
 	}
