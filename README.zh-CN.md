@@ -62,6 +62,7 @@ agent-pwd cred add redis cache
 agent-pwd cred add envvar deploy-token
 agent-pwd cred list
 agent-pwd cred show <label/id>     # 仅元数据，不存在输出 secret 的路径
+agent-pwd cred verify <label/id>  # 手动输入一个值；只报告它与已存值是否匹配
 ```
 
 凭据 **label 是主标识**：再次添加同名 label 会覆盖该凭据，并保留其 ID 和 `created_at`。所有引用凭据的地方（`--cred`、`cred show`、`cred rm`）都可以使用 label 或旧版 `cred_...` ID；如果某个 label 恰好等于另一个凭据的 ID，**label 优先**。

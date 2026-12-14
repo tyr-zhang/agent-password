@@ -28,6 +28,11 @@ type Config struct {
 	HardTimeout time.Duration
 	ConfirmTTL  time.Duration
 	FillTTL     time.Duration
+	// BackoffStep is the delay after a first failed attempt; every further
+	// failure doubles it, up to MaxBackoff. Zero means one second. It exists
+	// so tests can reach the stop threshold without waiting; production never
+	// sets it.
+	BackoffStep time.Duration
 }
 
 func DefaultConfig() Config {
@@ -49,7 +54,14 @@ type Session struct {
 	kek         []byte
 	failures    int
 	lockUntil   time.Time
-	onLock      func()
+	// verifyFailures counts failed `cred verify` attempts since the last
+	// unlock. It is kept apart from failures on purpose: calling Failure on
+	// an unlocked session makes it lock itself once the backoff passes (see
+	// statusLocked), and a mistyped stored value must neither do that nor
+	// share the master-password count.
+	verifyFailures int
+	verifyUntil    time.Time
+	onLock         func()
 }
 
 func New(cfg Config) *Session {
@@ -81,7 +93,9 @@ func (s *Session) UnlockWithDuration(dek, kek []byte, duration time.Duration) {
 	s.dek = append([]byte(nil), dek...)
 	s.kek = append([]byte(nil), kek...)
 	s.failures = 0
+	s.verifyFailures = 0
 	s.lockUntil = time.Time{}
+	s.verifyUntil = time.Time{}
 	now := time.Now()
 	s.unlockedAt = now
 	s.lastUse = now
@@ -166,15 +180,40 @@ func (s *Session) Failure() (retryAfter time.Duration, shouldStop bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.failures++
-	d := time.Second
-	for i := 1; i < s.failures && d < MaxBackoff; i++ {
+	d, stop := backoff(s.failures, s.cfg.BackoffStep)
+	s.lockUntil = time.Now().Add(d)
+	return d, stop
+}
+
+// VerifyFailure records a failed `cred verify`: the caller supplied a value
+// that differs from the stored one. A successful unlock is the only thing
+// that clears the count, so knowing one stored value never buys unlimited
+// guesses at another. Unlike Failure it never locks the session; the fifth
+// mismatch returns shouldStop and the daemon exits.
+func (s *Session) VerifyFailure() (retryAfter time.Duration, shouldStop bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.verifyFailures++
+	d, stop := backoff(s.verifyFailures, s.cfg.BackoffStep)
+	s.verifyUntil = time.Now().Add(d)
+	return d, stop
+}
+
+// backoff is the curve every failed-attempt count follows: step after the
+// first failure, doubling up to MaxBackoff, and a stop once the fifth attempt
+// fails. A zero step is one second.
+func backoff(failures int, step time.Duration) (delay time.Duration, shouldStop bool) {
+	if step <= 0 {
+		step = time.Second
+	}
+	d := step
+	for i := 1; i < failures && d < MaxBackoff; i++ {
 		d *= 2
 	}
 	if d > MaxBackoff {
 		d = MaxBackoff
 	}
-	s.lockUntil = time.Now().Add(d)
-	return d, s.failures >= MaxFailedAttempts
+	return d, failures >= MaxFailedAttempts
 }
 
 // BackoffRemaining reports how long the caller should wait after failed
@@ -192,11 +231,28 @@ func (s *Session) BackoffRemaining() time.Duration {
 	return d
 }
 
+// VerifyBackoff reports how long `cred verify` must wait after a mismatch.
+// Zero means another attempt is allowed now.
+func (s *Session) VerifyBackoff() time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.verifyUntil.IsZero() {
+		return 0
+	}
+	d := time.Until(s.verifyUntil)
+	if d < 0 {
+		return 0
+	}
+	return d
+}
+
 func (s *Session) ResetFailures() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.failures = 0
+	s.verifyFailures = 0
 	s.lockUntil = time.Time{}
+	s.verifyUntil = time.Time{}
 }
 
 func (s *Session) Status() (unlocked bool, expiresAt time.Time, failures int) {

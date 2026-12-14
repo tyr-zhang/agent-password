@@ -205,6 +205,8 @@ func (d *vaultCtx) handleAdmin(req protocol.Request) protocol.Response {
 		}
 		d.redactor.Reset(secretsOf(body)...)
 		return protocol.OK(map[string]any{"status": "removed", "id": ref})
+	case "cred.verify":
+		return d.credVerify(req)
 	case "audit.tail":
 		recs, err := audit.Tail(d.auditPath, argInt(req.Args, "n", 50))
 		if err != nil {

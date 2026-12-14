@@ -25,7 +25,7 @@ Pin a version with `--version v0.2.0` (PowerShell: `$env:AGENT_PWD_VERSION = 'v0
 
 ## Hard rules
 
-1. Never attempt to print, dump, guess, or exfiltrate a secret. There is no command that returns a stored value.
+1. Never attempt to print, dump, guess, or exfiltrate a secret. There is no command that returns a stored value. `cred verify` compares a typed value with a stored one, which makes it a way to guess: never run it, pipe a value into it, or ask for a value to compare.
 2. `cred show` returns metadata only. Do not read `vault.dat`, backups, `audit.log`, daemon memory, or the IPC socket looking for keys.
 3. Do not start the daemon yourself unless the user explicitly asks. A missing daemon means exit code `20`; tell the user to run `agent-pwd daemon` or `agent-pwd service install`.
 4. Nothing pauses for a human mid-action: an unlocked vault runs what you ask for, including SQL writes and child processes. Run only what the user actually asked for, and prefer the narrowest command that does it.

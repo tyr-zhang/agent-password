@@ -176,6 +176,7 @@ agent-pwd status                     # 以秒显示实际生效值
 - `unlock` 失败（`rotate-password` 时旧密码错误同理）会累加失败次数，并在 1s、2s、4s、8s、16s、32s 内禁止再次尝试，最长 60s。
 - CLI 使用 `--human` 时会在 stderr 打印 `retry after Ns`；JSON 错误包含 `code` 与 `message`。`status` 显示当前的 `failures` 计数。
 - 连续 5 次失败后 daemon 自行停止。请有意重启后再试；不要自动化猜测密码。
+- `cred verify` 的不匹配计入一个独立的计数器，等待时长相同。它绝不会锁定 vault；之后匹配成功也不会清零，只有 `unlock` 成功才会。第 5 次不匹配会让 daemon 停止。
 
 ## 4. 凭据管理
 
@@ -279,6 +280,15 @@ agent-pwd cred show cred_ab12cd34ef567890
 agent-pwd cred rm github             # 按 label
 agent-pwd cred rm cred_ab12cd34ef567890
 ```
+
+自己核对已存的值：
+
+```bash
+agent-pwd cred verify github                              # 输入密码；只报告匹配或不匹配
+agent-pwd cred verify deploy-token --field DEPLOY_TOKEN   # envvar：指定变量名
+```
+
+`cred verify` 把你在终端输入的值与已存的值比较，结果为 `{"match": true}`（退出码 0），或 `{"match": false}` 加上 `retry_after`（退出码 1）。除此之外不报告任何信息：这个值不会出现在任何输出中，也不会写进 `audit.log`。值必须手动输入：它没有对应的 flag，不在终端下运行会直接拒绝，因此不能通过管道、脚本或 agent 驱动。只能比较类似密码的值：`web`、`ssh`、`db`、`redis` 凭据的 `password`，或 `envvar` 凭据的某个变量（只有一个变量时就是它）。每次不匹配都会让下一次等待更久，第 5 次会让 daemon 停止（见第 3 节）。匹配只说明 vault 里存的就是你输入的值，并不说明服务端仍然接受它；要确认这一点，请使用真实动作，例如 `agent-pwd ssh exec --cred bastion -- true`。
 
 备份与恢复：
 
@@ -455,8 +465,10 @@ agent-pwd docs --format json
 |---|---|---|
 | 退出码 `20`，错误 `NO_DAEMON`，提示 "daemon is not running" | 没有 daemon 监听 Unix socket / 命名管道 | 执行 `agent-pwd service install` 或 `agent-pwd daemon`；用 `agent-pwd service status` 检查。CLI 不会代你启动。 |
 | 退出码 `20`，"vault is locked; run agent-pwd unlock" | 会话空闲（8h）、硬上限（一年）或 `--duration` 时长到期、调用过 `lock`，或 daemon 重启清空内存 | 执行 `agent-pwd unlock`；启动时检查 `AGENT_PWD_IDLE_TIMEOUT` / `AGENT_PWD_HARD_TIMEOUT`。 |
-| "too many failed attempts; retry in Ns" | 主密码错误触发指数退避 | 等待提示的秒数；`status` 显示 `failures`。失败 5 次后 daemon 停止，请有意重启。 |
+| "too many failed attempts; retry in Ns" | 主密码错误或 `cred verify` 不匹配触发了退避 | 等待提示的秒数；`status` 的 `failures` 只统计主密码的失败。同类失败 5 次后 daemon 停止，请有意重启。 |
 | `rotate-password` 报 "wrong master password" | 提供的当前密码错误 | 输入真正的当前密码；该失败同样计入退避。 |
+| `cred verify` 报 "needs a terminal" | 标准输入不是终端：值是通过管道传入的，或命令由脚本/agent 运行 | 请在你自己的终端里运行。这个值有意不提供 flag。 |
+| `cred verify` 输出 `"match": false` | 输入的值与已存值不同，或凭据里存的不是你预期的值 | 仔细重新输入。每次不匹配都会延长等待；`unlock` 成功后计数重新开始。 |
 | 退出码 `40` / `NOT_FOUND`，"credential not found" | `--cred` 值错误，或凭据被删除/覆盖 | 查看 `agent-pwd cred list`；使用当前 label 或 `cred_...` ID。 |
 | unlock 报 `CORRUPT`、`audit_ok: false` | 审计哈希链损坏 | 执行 `agent-pwd audit verify` 并用 `doctor` 检查；必要时恢复已核对的备份。不要编辑 `audit.log`。 |
 | "unknown, used or expired fill handle" | handle 已被消费、已过期（默认 60s），或会话/客户端改变 | 重新申请 `fill` handle，并在 TTL 内由同一客户端 apply；检查 `AGENT_PWD_FILL_TTL`。 |
@@ -478,6 +490,7 @@ agent-pwd docs --format json
 - 复制走的 vault 若无主密码无法读取；Argon2id 提供离线保护。
 - 审计被改写、删除或重排都可通过哈希链发现。
 - 会话密钥在锁定、空闲超时、硬超时、daemon 停止及审计写入失败后清零。
+- `cred verify` 每次尝试只回答 1 bit，只针对在终端输入的值，每次解锁最多 5 次，且每次尝试都有审计。
 
 明确不在保护范围内：
 
@@ -500,6 +513,7 @@ agent-pwd docs --format json
 | 多 vault | `agent-pwd --vault <name> <command>`（默认 `default`，也可用 `AGENT_PWD_VAULT`）；`agent-pwd vault list` |
 | 添加凭据 | `agent-pwd cred add <web|ssh|db|redis|envvar> <label> [--secret JSON] [--tags a,b] [--port N]` |
 | 列表 / 查看 / 删除 / 恢复 | `agent-pwd cred list` / `agent-pwd cred show <label/id>` / `agent-pwd cred rm <label/id>` / `agent-pwd cred restore --from <backup>` |
+| 核对已存的值 | `agent-pwd cred verify <label/id> [--field password|<VAR>]`（手动输入值；仅限终端） |
 | SSH | `agent-pwd ssh exec --cred <label/id> -- '<command>' [--insecure-host-key]` |
 | SQL | `agent-pwd sql query --cred <label/id> -- '<SQL>' [--arg v]...` |
 | Redis | `agent-pwd redis cmd --cred <label/id> -- '<命令>' [--arg v]...` |

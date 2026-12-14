@@ -82,6 +82,10 @@ type vaultState struct {
 	auditOnce   sync.Once
 	auditMu     sync.RWMutex
 	auditBroken error
+
+	// verifyMu serializes `cred verify` so that the backoff check and the
+	// failure count happen with no other such request in between.
+	verifyMu sync.Mutex
 }
 
 // vaultCtx binds one request to one vault. Handlers take this receiver so a
@@ -312,7 +316,7 @@ func (d *Daemon) dispatch(req protocol.Request) protocol.Response {
 			fmt.Sprintf("vault %q is locked; run agent-pwd unlock --vault %s", v.name, v.name))
 	}
 	switch req.Op {
-	case "auth.rotate-password", "cred.add", "cred.list", "cred.show", "cred.rm",
+	case "auth.rotate-password", "cred.add", "cred.list", "cred.show", "cred.rm", "cred.verify",
 		"policy.add", "policy.list", "policy.rm", "audit.tail":
 		return vc.handleAdmin(req)
 	case "action.ssh", "action.sql", "action.redis", "action.env", "fill.issue", "fill.apply", "fill.revoke":

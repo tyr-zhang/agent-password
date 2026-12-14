@@ -35,6 +35,8 @@ All action commands emit JSON by default. Secrets never appear in output.
   flags: --from
 - `agent-pwd cred rm <label/id>` — delete a credential
 - `agent-pwd cred show <label/id>` — show metadata only; there is no path that prints a secret
+- `agent-pwd cred verify <label/id> [--field password|<VAR>]` — compare a value you type in a terminal with the stored one; reports only whether they match
+  flags: --field
 - `agent-pwd docs [--format md|json]` — print the AI integration contract generated from this command registry
   flags: --format
 - `agent-pwd doctor` — check permissions, backups, audit chain, daemon and platform hardening
@@ -65,6 +67,7 @@ Never try to print, dump, guess or exfiltrate a plaintext secret. There is no `c
 ### What you cannot do
 - `cred show` returns metadata only; reading vault.dat or audit.log never yields plaintext.
 - Probing daemon memory or the IPC socket for keys is outside the CLI contract and will not help.
+- `cred verify` is a human's way to check a stored value: never run it, feed it a value, or ask for one to compare.
 - Nothing asks a human mid-action: an unlocked vault runs what you request, so request only what the
   user asked for. A locked vault (exit 20) means you must ask the user to unlock it; never try to work around it.
 

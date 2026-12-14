@@ -35,6 +35,8 @@
   flags: --from
 - `agent-pwd cred rm <label/id>` — 删除凭据
 - `agent-pwd cred show <label/id>` — 仅显示元数据；没有任何路径会打印密钥
+- `agent-pwd cred verify <label/id> [--field password|<VAR>]` — 在终端输入一个值与已存储的值比较；只报告是否匹配
+  flags: --field
 - `agent-pwd docs [--format md|json]` — 打印由命令注册表生成的 AI 集成契约
   flags: --format
 - `agent-pwd doctor` — 检查权限、备份、审计链、daemon 和平台加固
@@ -65,6 +67,7 @@ agent-pwd 是凭据代理：你可以使用（USE）凭据，但不能读取（R
 ### 你不能做什么
 - `cred show` 只返回元数据；读取 vault.dat 或 audit.log 永远得不到明文。
 - 探测 daemon 内存或 IPC socket 以寻找密钥不属于 CLI 契约，也不会有帮助。
+- `cred verify` 是供人核对已存值的命令：绝不要运行它、向它传入值，或向用户索要比对值。
 - 动作执行过程中不会再询问人类：vault 一旦解锁，你请求什么就执行什么，所以只请求用户真正要求的事。
   vault 处于锁定状态（退出码 20）时必须请用户解锁，绝不要绕开。
 

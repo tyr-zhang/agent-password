@@ -176,6 +176,7 @@ Wrong-password backoff:
 - A failed `unlock` (or a wrong old password during `rotate-password`) counts as a failure and locks further attempts for 1s, then 2s, 4s, 8s, 16s, and 32s, capped at 60s.
 - The CLI prints `retry after Ns` on stderr with `--human`; the JSON error contains `code` and `message`. `status` shows the running `failures` count.
 - After 5 failed attempts the daemon stops itself. Restart it deliberately, then try again; do not automate password guessing.
+- A `cred verify` mismatch counts on a counter of its own, with the same delays. It never locks the vault, a later match does not clear the count, and a successful `unlock` does. The fifth mismatch stops the daemon.
 
 ## 4. Credential management
 
@@ -279,6 +280,15 @@ agent-pwd cred show cred_ab12cd34ef567890
 agent-pwd cred rm github             # by label
 agent-pwd cred rm cred_ab12cd34ef567890
 ```
+
+Check a stored value yourself:
+
+```bash
+agent-pwd cred verify github                         # type the password; only match or mismatch is reported
+agent-pwd cred verify deploy-token --field DEPLOY_TOKEN   # envvar: name the variable
+```
+
+`cred verify` compares a value you type in a terminal with the stored one and answers `{"match": true}` (exit 0), or `{"match": false}` with `retry_after` (exit 1). Nothing else is reported: the value appears in no output and not in `audit.log`. The value must be typed; it has no flag, and without a terminal the command refuses, so it cannot be piped, scripted or driven by an agent. Only password-like values can be compared: the `password` of a `web`, `ssh`, `db` or `redis` credential, or one variable of an `envvar` credential (its only variable when there is just one). Every mismatch backs the next attempt off, and the fifth stops the daemon (section 3). A match shows that the vault holds the value you typed, not that a service still accepts it; for that, use the real action, such as `agent-pwd ssh exec --cred bastion -- true`.
 
 Backups and restore:
 
@@ -455,8 +465,10 @@ Language precedence is `--lang` > `AGENT_PWD_LANG` > `en`. `--lang zh-CN` and `-
 |---|---|---|
 | Exit `20`, error `NO_DAEMON`, message "daemon is not running" | No daemon listening on the Unix socket / named pipe | Run `agent-pwd service install` or `agent-pwd daemon`; check `agent-pwd service status`. The CLI never starts it for you. |
 | Exit `20`, "vault is locked; run agent-pwd unlock" | Session idle (8h), hard (one year), or `--duration` timeout elapsed, `lock` was called, or a daemon restart cleared memory | Run `agent-pwd unlock`; review `AGENT_PWD_IDLE_TIMEOUT` / `AGENT_PWD_HARD_TIMEOUT` at startup. |
-| "too many failed attempts; retry in Ns" | Wrong master password triggered exponential backoff | Wait the indicated seconds; `status` shows `failures`. Five failures stop the daemon — restart it deliberately. |
+| "too many failed attempts; retry in Ns" | A wrong master password or a `cred verify` mismatch triggered backoff | Wait the indicated seconds; `status` shows `failures` for master-password attempts only. Five failures of one kind stop the daemon — restart it deliberately. |
 | "wrong master password" during `rotate-password` | Supplied current password is wrong | Use the current password; the failure also counts toward backoff. |
+| `cred verify` reports "needs a terminal" | Standard input is not a terminal: the value was piped, or a script or agent ran the command | Run it yourself in a terminal. The value has no flag on purpose. |
+| `cred verify` prints `"match": false` | The typed value differs from the stored one, or the credential holds another value than expected | Retype carefully. Each mismatch lengthens the wait; a successful `unlock` starts the count over. |
 | Exit `40` / `NOT_FOUND`, "credential not found" | Wrong `--cred` value, or the credential was removed/overwritten | Check `agent-pwd cred list`; use the current label or the `cred_...` ID. |
 | `CORRUPT` on unlock, `audit_ok: false` | Broken audit hash chain | Run `agent-pwd audit verify` and inspect `doctor`; restore a reviewed backup if needed. Do not edit `audit.log`. |
 | "unknown, used or expired fill handle" | Handle already consumed, expired (60s default), or session/client changed | Issue a new `fill` handle and apply it with the same client within the TTL; check `AGENT_PWD_FILL_TTL`. |
@@ -477,6 +489,7 @@ Protected by design:
 - A copied vault cannot be read without the master password; Argon2id protects it offline.
 - Audit rewriting, deletion, or reordering is detectable through the hash chain.
 - Session keys are zeroized on lock, idle timeout, hard timeout, daemon stop, and failed audit writes.
+- `cred verify` answers one bit per attempt, only for a value typed at a terminal, at most five times per unlock, with every attempt audited.
 
 Explicitly out of scope:
 
@@ -499,6 +512,7 @@ There is no approval step and no policy engine: an unlocked vault executes whate
 | Vaults | `agent-pwd --vault <name> <command>` (default `default`, also `AGENT_PWD_VAULT`); `agent-pwd vault list` |
 | Add credentials | `agent-pwd cred add <web|ssh|db|redis|envvar> <label> [--secret JSON] [--tags a,b] [--port N]` |
 | List / show / remove / restore | `agent-pwd cred list` / `agent-pwd cred show <label/id>` / `agent-pwd cred rm <label/id>` / `agent-pwd cred restore --from <backup>` |
+| Check a stored value | `agent-pwd cred verify <label/id> [--field password|<VAR>]` (type the value; terminal only) |
 | SSH | `agent-pwd ssh exec --cred <label/id> -- '<command>' [--insecure-host-key]` |
 | SQL | `agent-pwd sql query --cred <label/id> -- '<SQL>' [--arg v]...` |
 | Redis | `agent-pwd redis cmd --cred <label/id> -- '<command>' [--arg v]...` |

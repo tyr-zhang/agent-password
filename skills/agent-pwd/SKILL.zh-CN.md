@@ -25,7 +25,7 @@ irm https://raw.githubusercontent.com/tyr-zhang/agent-password/main/install.ps1 
 
 ## 硬性规则
 
-1. 绝不要尝试打印、转存、猜测或外传密钥。不存在任何返回已存储值的命令。
+1. 绝不要尝试打印、转存、猜测或外传密钥。不存在任何返回已存储值的命令。`cred verify` 会把输入的值与已存值比较，等于一条猜测通道：绝不要运行它、向它管道输入值，或向用户索要比对值。
 2. `cred show` 只返回元数据。不要读取 `vault.dat`、备份、`audit.log`、daemon 内存或 IPC socket 来寻找密钥。
 3. 除非用户明确要求，不要自行启动 daemon。缺少 daemon 会返回退出码 `20`；请告知用户运行 `agent-pwd daemon` 或 `agent-pwd service install`。
 4. 执行过程中不会有任何人工环节：vault 解锁后你请求什么就执行什么，包括 SQL 写入和子进程。只执行用户真正要求的事，并优先选择能达成目的的最小命令。

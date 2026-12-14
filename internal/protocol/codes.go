@@ -12,6 +12,10 @@ const (
 	CodeCorrupt  = "CORRUPT"
 	CodeTimeout  = "TIMEOUT"
 	CodeInternal = "INTERNAL"
+	// CodeMismatch answers `cred verify`: the supplied value differs from the
+	// stored one, or a mismatch put further attempts into backoff. It is one
+	// of the "other" errors as far as exit codes go.
+	CodeMismatch = "MISMATCH"
 )
 
 // ExitCode maps an error code to the documented CLI exit code.

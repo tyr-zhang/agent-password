@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -88,6 +89,19 @@ func init() {
 			result, e := Call("cred.show", map[string]any{"id": c.Arg(0)})
 			return emit(c, result, e)
 		},
+	})
+	register(&Command{
+		Name: "cred verify", Group: "Management (human)",
+		Syntax:  "agent-pwd cred verify <label/id> [--field password|<VAR>]",
+		Summary: "compare a value you type in a terminal with the stored one; reports only whether they match",
+		Flags:   []Flag{{Name: "field", Summary: "value to compare: password (default), or a variable name for envvar"}},
+		Doc: []string{
+			"Run it in your own terminal: the value is read with echo off, has no flag, cannot be piped and never reaches an agent.",
+			`A match prints {"match": true}; a mismatch prints {"match": false} and exits 1.`,
+			"Each mismatch backs the next attempt off (1s, 2s, 4s, 8s) and the fifth stops the daemon.",
+			"A match shows only that the vault holds what you typed, not that the service still accepts the value.",
+		},
+		Run: cmdCredVerify,
 	})
 	register(&Command{
 		Name: "cred rm", Group: "Management (human)", Syntax: "agent-pwd cred rm <label/id>",
@@ -409,4 +423,61 @@ func parsePort(text string) int {
 		return 0
 	}
 	return n
+}
+
+func cmdCredVerify(c *Context) int {
+	ref := c.Arg(0)
+	if ref == "" {
+		return c.Fail(1, c.T("usage: cred verify <label/id> [--field password|<VAR>]"))
+	}
+	value, err := readVerifyValue(c, ref)
+	if err != nil {
+		return c.Fail(1, err.Error())
+	}
+	return submitVerify(c, ref, c.String("field", ""), value)
+}
+
+// Terminal access for `cred verify` goes through two variables so tests can
+// cover both the refusal and the hidden read without a pseudo-terminal.
+var (
+	stdinIsTerminal = func() bool { return term.IsTerminal(int(os.Stdin.Fd())) }
+	readHiddenLine  = func() ([]byte, error) { return term.ReadPassword(int(os.Stdin.Fd())) }
+)
+
+// readVerifyValue reads the value for `cred verify` from the terminal with
+// echo off. Anything that is not a terminal is refused: the value must be
+// typed by a person, never piped, scripted or relayed through an agent.
+func readVerifyValue(c *Context, ref string) (string, error) {
+	if !stdinIsTerminal() {
+		return "", errors.New(c.T("cred verify needs a terminal: type the value yourself, never pipe it or hand it to an agent"))
+	}
+	fmt.Fprint(c.Stderr, c.T("value to compare for %s: ", ref))
+	b, err := readHiddenLine()
+	fmt.Fprintln(c.Stderr)
+	if err != nil {
+		return "", errors.New(c.T("could not read the value: %s", err.Error()))
+	}
+	if len(b) == 0 {
+		return "", errors.New(c.T("no value entered"))
+	}
+	return string(b), nil
+}
+
+// submitVerify asks the daemon to compare value with the stored one. A
+// mismatch is a complete answer rather than a failure to run, so it prints
+// the result object like a match does and still exits non-zero.
+func submitVerify(c *Context, ref, field, value string) int {
+	args := map[string]any{"id": ref, "value": value}
+	if field != "" {
+		args["field"] = field
+	}
+	result, e := Call("cred.verify", args)
+	if e != nil {
+		return emit(c, result, e)
+	}
+	code := emit(c, result, nil)
+	if match, _ := result["match"].(bool); !match {
+		return 1
+	}
+	return code
 }
