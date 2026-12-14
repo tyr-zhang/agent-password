@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"sort"
 	"strings"
@@ -60,7 +61,7 @@ func Append(path string, r *Record) error {
 	}
 	defer unlockFile(f)
 
-	last, seq, err := lastHash(path)
+	last, seq, err := lastHash(f)
 	if err != nil {
 		return err
 	}
@@ -83,15 +84,15 @@ func Append(path string, r *Record) error {
 	return nil
 }
 
-func lastHash(path string) ([]byte, uint64, error) {
-	f, err := os.Open(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return genesis(), 0, nil
-	}
-	if err != nil {
+// lastHash returns the hash and the sequence number of the last record, or
+// the genesis hash for an empty log. It reads through the handle that holds
+// the lock: on Windows a byte-range lock belongs to one handle, so a second
+// handle could not read the file at all, even in the same process. Reading
+// leaves the handle at the end, where the record is appended.
+func lastHash(f *os.File) ([]byte, uint64, error) {
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return nil, 0, err
 	}
-	defer f.Close()
 	var last []byte
 	var seq uint64
 	sc := bufio.NewScanner(f)
