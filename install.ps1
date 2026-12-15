@@ -3,7 +3,7 @@
 #   irm https://raw.githubusercontent.com/tyr-zhang/agent-password/main/install.ps1 | iex
 #
 # Environment overrides:
-#   $env:AGENT_PWD_VERSION       pin a release tag (e.g. v1.0.0)
+#   $env:AGENT_PWD_VERSION       pin a release tag (e.g. v1.1.0)
 #   $env:AGENT_PWD_INSTALL_DIR   install directory (default %LOCALAPPDATA%\Programs\agent-pwd)
 #   $env:AGENT_PWD_DOWNLOAD_BASE release download base URL (for mirrors / air-gapped hosts)
 
