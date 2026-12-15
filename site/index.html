@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>agent-pwd — AI 代理的凭据保险库</title>
+<meta name="description" content="agent-pwd 是面向 AI 代理的凭据代理:agent 可以使用凭据,但永远读不到明文。加密 vault、动作执行、脱敏输出、哈希链审计,一条命令安装。">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+
+<nav>
+  <div class="inner">
+    <a class="brand" href="#top">agent-pwd</a>
+    <div class="links">
+      <a href="#features">特性</a>
+      <a href="#install">安装</a>
+      <a href="#quickstart">快速开始</a>
+      <a href="#design">设计</a>
+      <a href="#security">安全模型</a>
+      <a href="#docs">文档</a>
+      <a class="github" href="https://github.com/tyr-zhang/agent-password" target="_blank" rel="noopener">GitHub</a>
+    </div>
+  </div>
+</nav>
+
+<main id="top">
+
+<!-- ============ HERO ============ -->
+<section class="hero">
+  <h1>agent-pwd</h1>
+  <p class="tagline">AI 代理的凭据保险库 —— <strong>凭据可以用,但不能读</strong></p>
+  <div class="badges">
+    <span class="badge">Go · 单二进制</span>
+    <span class="badge">macOS / Linux / Windows</span>
+    <span class="badge">AES-256-GCM + Argon2id</span>
+    <span class="badge">哈希链审计</span>
+    <span class="badge">中英双语</span>
+  </div>
+  <div class="terminal">
+    <div class="bar"><i></i><i></i><i></i></div>
+<pre><span class="c"># macOS / Linux</span>
+curl -fsSL https://raw.githubusercontent.com/tyr-zhang/agent-password/main/install.sh | bash
+
+<span class="c"># Windows PowerShell</span>
+irm https://raw.githubusercontent.com/tyr-zhang/agent-password/main/install.ps1 | iex</pre>
+  </div>
+</section>
+
+<!-- ============ 特性 ============ -->
+<section id="features">
+  <h2><span class="anchor">01</span>特性</h2>
+  <p class="lead">把密钥交给一个专门的守护进程保管。它替你连服务器、查数据库、跑子进程 —— 明文从不离开守护进程,从不进入 AI 的上下文。</p>
+
+  <div class="grid">
+    <div class="card">
+      <h3>五类凭据</h3>
+      <p><code>web</code>(用户名 + 密码)、<code>ssh</code>、<code>db</code>(MySQL / PostgreSQL)、<code>redis</code>、<code>envvar</code>(任意多个变量)。label 是主键,添加、引用、改名都以它为准。</p>
+    </div>
+    <div class="card">
+      <h3>动作执行</h3>
+      <p><code>ssh exec</code> 强制主机密钥校验;<code>sql query</code> 参数绑定;<code>redis cmd</code> 命令按原样执行,读写皆可,全程审计<span class="tag">v1.2.0+</span>;<code>env run</code> 把变量注入子进程。输出一律脱敏并截断。</p>
+    </div>
+    <div class="card">
+      <h3>fill 一次性句柄</h3>
+      <p>把最多 8 个字段的值经环境变量和 stdin 交给受信的子进程,60 秒后作废,单次有效。值永远不会被打印。</p>
+    </div>
+    <div class="card">
+      <h3>cred verify</h3>
+      <p>你在终端里输入,daemon 只回答"匹配 / 不匹配",不说差在哪个值。仅限终端,逐次退避,第 5 次失配停止 daemon。可比对任意已存字段<span class="tag">v1.2.0+</span>。</p>
+    </div>
+    <div class="card">
+      <h3>多 vault</h3>
+      <p>每个 vault 有自己的主密码、会话、审计链、备份与 known_hosts。解锁一个不影响其他;一条命令切换。</p>
+    </div>
+    <div class="card">
+      <h3>哈希链审计</h3>
+      <p>每个动作执行前写审计、执行后写结果,哈希链防篡改;<code>audit verify</code> 校验整条链。审计里只有字段名,没有值。</p>
+    </div>
+    <div class="card">
+      <h3>常驻 daemon + 自启</h3>
+      <p>按用户的 LaunchAgent / systemd unit / 计划任务自启动;空闲与硬超时锁定,主密码错误指数退避,5 次失败停止 daemon。</p>
+    </div>
+    <div class="card">
+      <h3>自升级</h3>
+      <p><code>agent-pwd upgrade</code> 从 GitHub releases 下载、校验 checksum、试运行后替换二进制,并把运行中的 daemon 平滑带到新版本。旧版本保留为 <code>agent-pwd.prev</code>。</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 安装 ============ -->
+<section id="install">
+  <h2><span class="anchor">02</span>安装</h2>
+  <p class="lead">一键安装脚本解析最新 release,用 release 自带的 checksums.txt 校验后安装到用户目录 —— macOS / Linux 是 <code>~/.local/bin</code>,Windows 是 <code>%LOCALAPPDATA%\Programs\agent-pwd</code>。需要 Go 1.25+ 才能从源码构建。</p>
+
+  <div class="steps">
+    <div class="step">
+      <h3>一键安装(推荐)</h3>
+      <p>下载、校验、安装、提示 PATH,一步完成。固定版本:<code>bash -s -- --version v1.1.0</code>(PowerShell:<code>$env:AGENT_PWD_VERSION = 'v1.1.0'</code>)。</p>
+    </div>
+    <div class="step">
+      <h3>从源码构建</h3>
+      <p><code>git clone</code> 后 <code>make build</code>,把 <code>bin/agent-pwd</code> 复制到 PATH。CGO 已关闭,交叉编译开箱即用。</p>
+    </div>
+    <div class="step">
+      <h3>升级</h3>
+      <p><code>agent-pwd upgrade --check</code> 查看最新版;<code>agent-pwd upgrade</code> 一步升级二进制并重启 daemon。也可以直接重跑一键安装脚本。</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 快速开始 ============ -->
+<section id="quickstart">
+  <h2><span class="anchor">03</span>快速开始</h2>
+  <p class="lead">五个命令,从空目录到"AI 代理在用你的凭据但看不到它"。</p>
+
+  <div class="terminal">
+    <div class="bar"><i></i><i></i><i></i></div>
+<pre><span class="c"># 1. 初始化 vault 并设置主密码</span>
+agent-pwd init
+
+<span class="c"># 2. 启动 daemon(或安装自启服务)</span>
+agent-pwd daemon &amp;
+agent-pwd service install
+
+<span class="c"># 3. 解锁会话</span>
+agent-pwd unlock
+
+<span class="c"># 4. 存一条凭据(label 是主键,重复添加即覆盖)</span>
+agent-pwd cred add web github
+
+<span class="c"># 5. 让 AI 代理使用它 —— 动作执行,明文不回显</span>
+agent-pwd ssh exec --cred bastion -- 'uptime'
+agent-pwd sql query --cred prod-mysql -- 'SELECT 1'
+agent-pwd env run --cred deploy-token -- ./deploy.sh</pre>
+  </div>
+
+  <p class="lead" style="margin-top:20px">给 AI 的契约只有一句话:<strong>你可以使用凭据,不能读取凭据。</strong>完整的集成契约由 <code>agent-pwd docs</code> 从命令注册表直接生成,与安装的二进制永远一致。</p>
+</section>
+
+<!-- ============ 设计 ============ -->
+<section id="design">
+  <h2><span class="anchor">04</span>设计</h2>
+  <p class="lead">agent-pwd 的全部设计可以归成一句话:把"能不能"从许诺变成结构 —— 能做什么由凭据类型决定,能读什么由类型系统拒绝,做过什么由哈希链记住。</p>
+
+  <div class="pillars">
+    <div class="pillar">
+      <h3>可以用,不能读</h3>
+      <p>解密后的值只存在于 daemon 内存。CLI 返回的凭据结构体在类型上就没有 Secret 字段;所有输出过脱敏器;审计只记哈希。没有 HTTP API,没有 MCP,没有任何命令能打印存储的值。</p>
+    </div>
+    <div class="pillar">
+      <h3>解锁即放行</h3>
+      <p>没有策略引擎,没有确认环节。解锁的 vault 执行凭据类型支持的一切;需要不可能发生的动作,就不要存那条凭据。锁,就是安全边界。</p>
+    </div>
+    <div class="pillar">
+      <h3>深度防御</h3>
+      <p>Argon2id 派生 + AES-256-GCM 加密 + AAD 防篡改头,原子写入与加密备份轮转;0600 的同用户 unix socket;空闲与硬超时双重锁定;每一步动作前有审计、后有结果。</p>
+    </div>
+  </div>
+
+  <div class="arch">
+    <svg viewBox="0 0 720 240" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="agent-pwd 架构图">
+      <g font-family="ui-monospace,Menlo,monospace" font-size="13" text-anchor="middle">
+        <!-- boxes -->
+        <rect x="20" y="80" width="130" height="56" rx="10" fill="none" stroke="#1f2732"/>
+        <rect x="210" y="80" width="130" height="56" rx="10" fill="none" stroke="#34d399"/>
+        <rect x="410" y="20" width="130" height="56" rx="10" fill="none" stroke="#34d399"/>
+        <rect x="410" y="90" width="130" height="56" rx="10" fill="none" stroke="#1f2732"/>
+        <rect x="410" y="160" width="130" height="56" rx="10" fill="none" stroke="#1f2732"/>
+        <rect x="600" y="90" width="100" height="56" rx="10" fill="none" stroke="#1f2732"/>
+        <!-- labels -->
+        <text x="85" y="104" fill="#dbe4ee">AI 代理 / CLI</text>
+        <text x="85" y="122" fill="#8fa0b3" font-size="11">agent / human</text>
+        <text x="275" y="104" fill="#dbe4ee">daemon</text>
+        <text x="275" y="122" fill="#8fa0b3" font-size="11">唯一持有明文</text>
+        <text x="475" y="44" fill="#dbe4ee">vault.dat</text>
+        <text x="475" y="62" fill="#8fa0b3" font-size="11">AES-256-GCM</text>
+        <text x="475" y="114" fill="#dbe4ee">audit.log</text>
+        <text x="475" y="132" fill="#8fa0b3" font-size="11">哈希链</text>
+        <text x="475" y="184" fill="#dbe4ee">known_hosts</text>
+        <text x="475" y="202" fill="#8fa0b3" font-size="11">按 vault 隔离</text>
+        <text x="650" y="114" fill="#dbe4ee">动作目标</text>
+        <text x="650" y="132" fill="#8fa0b3" font-size="11">ssh/db/redis/子进程</text>
+      </g>
+      <g stroke="#34d399" stroke-width="1.5" fill="none">
+        <path d="M150 108 H 210"/>
+        <path d="M340 108 H 380 V 48 H 410"/>
+        <path d="M340 108 H 410"/>
+        <path d="M340 108 H 380 V 188 H 410"/>
+        <path d="M540 108 H 600"/>
+      </g>
+      <g font-family="ui-monospace,Menlo,monospace" font-size="11" fill="#8fa0b3">
+        <text x="165" y="100">unix socket</text>
+        <text x="165" y="114" font-size="10">0600 · 同用户</text>
+      </g>
+    </svg>
+    <p class="cap">CLI 只是把请求发给 daemon;明文只活在中间那个盒子里,流向右边时已经是协议握手或注入的环境变量。</p>
+  </div>
+</section>
+
+<!-- ============ 安全模型 ============ -->
+<section id="security">
+  <h2><span class="anchor">05</span>安全模型</h2>
+  <p class="lead">明确说清楚信任什么、防什么、不防什么 —— 模糊的安全承诺比没有更糟。</p>
+
+  <table class="model">
+    <tr><th>信任的</th><th>被拒绝的</th></tr>
+    <tr>
+      <td>解锁会话 = 操作者本人在场。解锁的 vault 执行凭据类型支持的一切动作,立即执行。</td>
+      <td>任何命令返回存储的明文。<code>cred show</code> 只有元数据;不存在 <code>--secret</code> 路径、HTTP API 或 MCP 服务。</td>
+    </tr>
+    <tr>
+      <td>同一操作系统账户下的本人操作(凭据的可用性优先)。</td>
+      <td>SSH 主机密钥未知的连接(首次需显式信任,或单次 <code>--insecure-host-key</code>)。</td>
+    </tr>
+    <tr>
+      <td>操作系统账户是真正的安全下限。</td>
+      <td>同账户恶意软件通过 ptrace 读 daemon 内存 —— 这在威胁模型之外,文档明说。</td>
+    </tr>
+    <tr>
+      <td>锁定的 vault = 什么也发生不了。空闲超时与硬超时都会自动锁定。</td>
+      <td>主密码暴力破解 —— Argon2id 派生,指数退避,5 次失败停止 daemon。</td>
+    </tr>
+  </table>
+</section>
+
+<!-- ============ 文档 ============ -->
+<section id="docs">
+  <h2><span class="anchor">06</span>文档</h2>
+  <p class="lead">全部随仓库走,双语对照,和二进制同源生成。</p>
+
+  <div class="docs">
+    <div class="doc">
+      <h3>操作手册<span class="en">Manual</span></h3>
+      <p>安装、vault、凭据、动作、审计、故障排查的完整参考。</p>
+      <a href="https://github.com/tyr-zhang/agent-password/blob/main/docs/manual.md">English</a> ·
+      <a href="https://github.com/tyr-zhang/agent-password/blob/main/docs/manual.zh-CN.md">简体中文</a>
+    </div>
+    <div class="doc">
+      <h3>AI 集成契约<span class="en">Contract</span></h3>
+      <p>给 AI 代理的完整契约,由 <code>agent-pwd docs</code> 从命令注册表生成,永不失真。</p>
+      <a href="https://github.com/tyr-zhang/agent-password/blob/main/docs/contract.md">English</a> ·
+      <a href="https://github.com/tyr-zhang/agent-password/blob/main/docs/contract.zh-CN.md">简体中文</a>
+    </div>
+    <div class="doc">
+      <h3>快速示例<span class="en">Samples</span></h3>
+      <p>每个场景的复制粘贴命令,含浏览器自动化演示。</p>
+      <a href="https://github.com/tyr-zhang/agent-password/tree/main/samples">samples/</a>
+    </div>
+    <div class="doc">
+      <h3>Claude 技能<span class="en">Skill</span></h3>
+      <p>开箱即用的 agent-pwd 技能,装进任何支持技能的 AI 客户端。</p>
+      <a href="https://github.com/tyr-zhang/agent-password/tree/main/skills/agent-pwd">skills/agent-pwd/</a>
+    </div>
+    <div class="doc">
+      <h3>变更日志<span class="en">Changelog</span></h3>
+      <p>每个版本的全部变化,按 Keep a Changelog 维护。</p>
+      <a href="https://github.com/tyr-zhang/agent-password/blob/main/CHANGELOG.md">CHANGELOG.md</a>
+    </div>
+    <div class="doc">
+      <h3>安全报告<span class="en">Security</span></h3>
+      <p>疑似漏洞请私密报告,不要开 issue。</p>
+      <a href="https://github.com/tyr-zhang/agent-password/blob/main/SECURITY.md">English</a> ·
+      <a href="https://github.com/tyr-zhang/agent-password/blob/main/SECURITY.zh-CN.md">简体中文</a>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <a href="https://github.com/tyr-zhang/agent-password">tyr-zhang/agent-password</a>
+  <span class="sep">·</span>
+  <a href="https://github.com/tyr-zhang/agent-password/releases">Releases</a>
+  <span class="sep">·</span>本站由仓库 <code>site/</code> 目录直接发布,无构建步骤
+</footer>
+
+</body>
+</html>
