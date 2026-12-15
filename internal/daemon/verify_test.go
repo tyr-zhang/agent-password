@@ -117,8 +117,11 @@ func assertNoSecret(t *testing.T, where string, text string, secrets ...string) 
 	}
 }
 
-var everySecret = []string{siteUser, sitePassword, dbUser, dbPassword, dbName, dbPort,
-	redisPassword, deployToken, deployUser, singleVar, sshPassphrase, sshPort, redisPort, typed}
+// everySecret is what no output may carry. The ports are left out: they are
+// not secrets, and a bare number would keep colliding with the hex of the
+// audit hashes around it.
+var everySecret = []string{siteUser, sitePassword, dbUser, dbPassword, dbName,
+	redisPassword, deployToken, deployUser, singleVar, sshPassphrase, typed}
 
 func TestCredVerifyMatchReportsOnlyTheMatch(t *testing.T) {
 	d := newTestDaemon(t)
