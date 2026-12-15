@@ -19,10 +19,15 @@ const (
 	sitePassword  = "verify-site-canary-2468"
 	dbUser        = "verify-db-user-1122"
 	dbPassword    = "verify-db-canary-3344"
+	dbName        = "verify-db-name-9911"
+	dbPort        = "63306"
 	redisPassword = "verify-redis-canary-5566"
 	deployToken   = "verify-token-canary-1357"
 	deployUser    = "verify-user-canary-9090"
 	singleVar     = "verify-single-canary-7788"
+	sshPassphrase = "verify-passphrase-canary-4242"
+	sshPort       = "2222"
+	redisPort     = "6379"
 	typed         = "verify-typed-value-5555"
 )
 
@@ -112,23 +117,26 @@ func assertNoSecret(t *testing.T, where string, text string, secrets ...string) 
 	}
 }
 
-var everySecret = []string{siteUser, sitePassword, dbUser, dbPassword, redisPassword,
-	deployToken, deployUser, singleVar, typed}
+var everySecret = []string{siteUser, sitePassword, dbUser, dbPassword, dbName, dbPort,
+	redisPassword, deployToken, deployUser, singleVar, sshPassphrase, sshPort, redisPort, typed}
 
 func TestCredVerifyMatchReportsOnlyTheMatch(t *testing.T) {
 	d := newTestDaemon(t)
 	v := initVault(t, d, "", "pass-verify")
 	site := addTyped(t, d, "", "web", "site", map[string]any{"username": siteUser, "password": sitePassword})
 	addTyped(t, d, "", "db", "database", map[string]any{
-		"protocol": "mysql", "host": "127.0.0.1", "server_user": dbUser, "password": dbPassword})
+		"protocol": "mysql", "host": "127.0.0.1", "port": 63306, "server_user": dbUser,
+		"password": dbPassword, "database": dbName})
 	addTyped(t, d, "", "ssh", "bastion", map[string]any{
-		"host": "127.0.0.1", "server_user": "u", "key_path": "/keys/id_ed25519"})
-	addTyped(t, d, "", "redis", "cache", map[string]any{"host": "127.0.0.1", "password": redisPassword})
+		"host": "127.0.0.1", "port": 2222, "server_user": "u",
+		"key_path": "/keys/id_ed25519", "passphrase": sshPassphrase})
+	addTyped(t, d, "", "redis", "cache", map[string]any{
+		"host": "127.0.0.1", "port": 6379, "password": redisPassword})
 	addTyped(t, d, "", "envvar", "deploy", map[string]any{
 		"vars": map[string]any{"DEPLOY_TOKEN": deployToken, "REGISTRY_USER": deployUser}})
 	addTyped(t, d, "", "envvar", "single", map[string]any{"vars": map[string]any{"ONLY_VAR": singleVar}})
 
-	for _, tc := range []struct {
+	cases := []struct {
 		ref, field string
 		values     map[string]string
 	}{
@@ -139,13 +147,23 @@ func TestCredVerifyMatchReportsOnlyTheMatch(t *testing.T) {
 		{"database", "", map[string]string{"server_user": dbUser, "password": dbPassword}},
 		{"database", "password", one("password", dbPassword)},
 		{"database", "server_user", one("server_user", dbUser)},
+		// A named list of stored fields, comma-separated, in any order: the
+		// credential compares them in the order its kind spells them.
+		{"database", "protocol,database,port", map[string]string{
+			"protocol": "mysql", "database": dbName, "port": dbPort}},
 		{"bastion", "server_user", one("server_user", "u")}, // key-only ssh: the user is all it has
-		{"cache", "", one("password", redisPassword)},       // redis has no user
+		{"bastion", "passphrase,host,passphrase", map[string]string{
+			"passphrase": sshPassphrase, "host": "127.0.0.1"}}, // a name twice, the list unordered
+		{"cache", "", one("password", redisPassword)}, // redis has no user
+		{"cache", "port,host", map[string]string{"port": redisPort, "host": "127.0.0.1"}},
 		{"deploy", "DEPLOY_TOKEN", one("DEPLOY_TOKEN", deployToken)},
 		{"deploy", "REGISTRY_USER", one("REGISTRY_USER", deployUser)},
+		{"deploy", "REGISTRY_USER,DEPLOY_TOKEN", map[string]string{
+			"REGISTRY_USER": deployUser, "DEPLOY_TOKEN": deployToken}}, // the variables in one comparison
 		{"single", "", one("ONLY_VAR", singleVar)},      // one variable, no --field
 		{"single", "value", one("ONLY_VAR", singleVar)}, // the alias for a single variable
-	} {
+	}
+	for _, tc := range cases {
 		resp := verify(d, "", tc.ref, tc.field, tc.values)
 		if !resp.OK || resp.Result["match"] != true {
 			t.Fatalf("verify %s %q %v: %+v", tc.ref, tc.field, tc.values, resp)
@@ -158,7 +176,7 @@ func TestCredVerifyMatchReportsOnlyTheMatch(t *testing.T) {
 
 	// Every attempt is on record as started then matched, without a value.
 	var want []string
-	for i := 0; i < 13; i++ {
+	for range cases {
 		want = append(want, "verify/started", "verify/match")
 	}
 	if trail := verifyTrail(t, v); strings.Join(trail, ",") != strings.Join(want, ",") {
@@ -214,8 +232,11 @@ func TestCredVerifyRefusesWhatItCannotCompare(t *testing.T) {
 		{"variables named password", "deploy", "password", one("password", typed), protocol.CodeBadArgs},
 		{"key-only ssh: no password to compare", "bastion", "", map[string]string{
 			"server_user": "u", "password": typed}, protocol.CodeBadArgs},
+		{"a private key cannot be typed", "bastion", "private_key", one("private_key", typed), protocol.CodeBadArgs},
+		{"a field nothing is stored for", "database", "database", one("database", dbName), protocol.CodeBadArgs},
 		{"unauthenticated redis", "cache", "", one("password", typed), protocol.CodeBadArgs},
 		{"redis has only a password", "cache", "server_user", one("server_user", "u"), protocol.CodeBadArgs},
+		{"redis without a port", "cache", "port", one("port", "6379"), protocol.CodeBadArgs},
 		{"retired kind", "legacy-host", "", one("password", typed), protocol.CodeBadArgs},
 	} {
 		resp := verify(d, "", tc.ref, tc.field, tc.values)
@@ -241,10 +262,12 @@ func TestCredVerifyNamesWhatItCompares(t *testing.T) {
 	v := initVault(t, d, "", "pass-verify")
 	addTyped(t, d, "", "web", "site", map[string]any{"username": siteUser, "password": sitePassword})
 	addTyped(t, d, "", "db", "database", map[string]any{
-		"protocol": "mysql", "host": "127.0.0.1", "server_user": dbUser, "password": dbPassword})
+		"protocol": "mysql", "host": "127.0.0.1", "port": 63306, "server_user": dbUser, "password": dbPassword})
 	addTyped(t, d, "", "ssh", "bastion", map[string]any{
-		"host": "127.0.0.1", "server_user": "u", "key_path": "/keys/id_ed25519"})
-	addTyped(t, d, "", "redis", "cache", map[string]any{"host": "127.0.0.1", "password": redisPassword})
+		"host": "127.0.0.1", "port": 2222, "server_user": "u",
+		"key_path": "/keys/id_ed25519", "passphrase": sshPassphrase})
+	addTyped(t, d, "", "redis", "cache", map[string]any{
+		"host": "127.0.0.1", "port": 6379, "password": redisPassword})
 	addTyped(t, d, "", "envvar", "deploy", map[string]any{
 		"vars": map[string]any{"DEPLOY_TOKEN": deployToken, "REGISTRY_USER": deployUser}})
 	addTyped(t, d, "", "envvar", "single", map[string]any{"vars": map[string]any{"ONLY_VAR": singleVar}})
@@ -259,6 +282,12 @@ func TestCredVerifyNamesWhatItCompares(t *testing.T) {
 		{"database", "", []string{"server_user", "password"}},
 		// Key-only ssh has no password, so only its user can be compared.
 		{"bastion", "server_user", []string{"server_user"}},
+		// A list of stored fields, in the order the kind spells them whatever
+		// the list said, and once however often it was named.
+		{"database", "port", []string{"port"}},
+		{"bastion", "passphrase,host,passphrase", []string{"host", "passphrase"}},
+		{"cache", "port,host", []string{"host", "port"}},
+		{"deploy", "REGISTRY_USER,DEPLOY_TOKEN", []string{"DEPLOY_TOKEN", "REGISTRY_USER"}},
 		{"cache", "", []string{"password"}},
 		{"deploy", "DEPLOY_TOKEN", []string{"DEPLOY_TOKEN"}},
 		{"single", "", []string{"ONLY_VAR"}},
@@ -280,6 +309,8 @@ func TestCredVerifyNamesWhatItCompares(t *testing.T) {
 		{"deploy", "", protocol.CodeBadArgs}, // two variables, none named
 		{"deploy", "NO_SUCH_VAR", protocol.CodeBadArgs},
 		{"site", "totp", protocol.CodeBadArgs},
+		{"site", "host", protocol.CodeBadArgs},     // a web credential holds no host
+		{"bastion", "private_key", protocol.CodeBadArgs}, // a key cannot be typed
 		{"bastion", "", protocol.CodeBadArgs}, // key-only ssh: no stored password
 	} {
 		if resp := verify(d, "", tc.ref, tc.field, nil); resp.OK || resp.Error.Code != tc.code {

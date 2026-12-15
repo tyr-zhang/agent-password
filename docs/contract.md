@@ -36,7 +36,7 @@ All action commands emit JSON by default. Secrets never appear in output.
   flags: --from
 - `agent-pwd cred rm <label/id>` — delete a credential
 - `agent-pwd cred show <label/id>` — show metadata only; there is no path that prints a secret
-- `agent-pwd cred verify <label/id> [--field <name>]` — compare values you type in a terminal with the stored ones; reports only whether they match
+- `agent-pwd cred verify <label/id> [--field <name>[,<name>]]` — compare values you type in a terminal with the stored ones; reports only whether they match
   flags: --field
 - `agent-pwd docs [--format md|json]` — print the AI integration contract generated from this command registry
   flags: --format

@@ -298,9 +298,10 @@ agent-pwd cred rm cred_ab12cd34ef567890
 agent-pwd cred verify github                              # 输入用户名和密码
 agent-pwd cred verify github --field password             # 只比一个字段
 agent-pwd cred verify deploy-token --field DEPLOY_TOKEN   # envvar：指定变量名
+agent-pwd cred verify bastion --field host,port,passphrase # 一次比较多个字段
 ```
 
-`cred verify` 把你在终端输入的值与已存的值比较，结果为 `{"match": true}`（退出码 0），或 `{"match": false}` 加上 `retry_after`（退出码 1），不会说明是哪个值不同。除此之外不报告任何信息：这些值不会出现在任何输出中，也不会写进 `audit.log`。不加 `--field` 时比较整条登录信息：`web` 凭据是 `username` 和 `password`，`ssh`、`db` 凭据是 `server_user` 和 `password`；`redis` 凭据只有 `password`，`envvar` 凭据是它唯一的那个变量。`--field username` 或 `--field password` 只比较这一个字段。命令会先问 daemon 需要输入什么，所以遇到未知 label、已锁定的 vault 或上次不匹配留下的等待时，不会让你先输入。值必须手动输入：它们没有对应的 flag，不在终端下运行会直接拒绝，因此不能通过管道、脚本或 agent 驱动。用户名输入时回显，其余都不回显。每次不匹配都会让下一次等待更久，第 5 次会让 daemon 停止（见第 3 节）。匹配只说明 vault 里存的就是你输入的值，并不说明服务端仍然接受它；要确认这一点，请使用真实动作，例如 `agent-pwd ssh exec --cred bastion -- true`。
+`cred verify` 把你在终端输入的值与已存的值比较，结果为 `{"match": true}`（退出码 0），或 `{"match": false}` 加上 `retry_after`（退出码 1），不会说明是哪个值不同。除此之外不报告任何信息：这些值不会出现在任何输出中，也不会写进 `audit.log`。不加 `--field` 时比较整条登录信息：`web` 凭据是 `username` 和 `password`，`ssh`、`db` 凭据是 `server_user` 和 `password`；`redis` 凭据只有 `password`，`envvar` 凭据是它唯一的那个变量。加 `--field` 时改为比较任意已存储的字段——单个或用逗号分隔、重复给出的列表，按该类型规定的顺序比较：`ssh` 可比 host、port、server_user、password、key_path、passphrase；`db` 可比 protocol、host、port、server_user、password、database；`redis` 可比 host、port、password；`envvar` 可比任意变量名。私钥无法键入而被拒绝；没有存值的字段同样被拒绝。命令会先问 daemon 需要输入什么，所以遇到未知 label、已锁定的 vault 或上次不匹配留下的等待时，不会让你先输入。值必须手动输入：它们没有对应的 flag，不在终端下运行会直接拒绝，因此不能通过管道、脚本或 agent 驱动。非机密值——用户名、host、port、protocol、database 和 key path——输入时回显，其余密钥值都不回显。每次不匹配都会让下一次等待更久，第 5 次会让 daemon 停止（见第 3 节）。匹配只说明 vault 里存的就是你输入的值，并不说明服务端仍然接受它；要确认这一点，请使用真实动作，例如 `agent-pwd ssh exec --cred bastion -- true`。
 
 备份与恢复：
 
@@ -521,7 +522,7 @@ agent-pwd docs --format json
 | 多 vault | `agent-pwd --vault <name> <command>`（默认 `default`，也可用 `AGENT_PWD_VAULT`）；`agent-pwd vault list` |
 | 添加凭据 | `agent-pwd cred add <web|ssh|db|redis|envvar> <label> [--secret JSON] [--tags a,b] [--port N]` |
 | 列表 / 查看 / 改名 / 删除 / 恢复 | `agent-pwd cred list` / `agent-pwd cred show <label/id>` / `agent-pwd cred rename <label/id> <new-label>` / `agent-pwd cred rm <label/id>` / `agent-pwd cred restore --from <backup>` |
-| 核对已存的登录信息 | `agent-pwd cred verify <label/id> [--field <name>]`（手动输入这些值；仅限终端） |
+| 核对已存的登录信息 | `agent-pwd cred verify <label/id> [--field <name>[,<name>]]`（手动输入这些值；仅限终端） |
 | SSH | `agent-pwd ssh exec --cred <label/id> -- '<command>' [--insecure-host-key]` |
 | SQL | `agent-pwd sql query --cred <label/id> -- '<SQL>' [--arg v]...` |
 | Redis | `agent-pwd redis cmd --cred <label/id> -- '<命令>' [--arg v]...` |

@@ -4,6 +4,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -103,55 +104,110 @@ func (d *vaultCtx) credVerify(req protocol.Request) protocol.Response {
 	return protocol.OK(map[string]any{"match": false, "retry_after": int(retry.Seconds())})
 }
 
+// verifyOrder is everything a kind can compare, in the order fields are
+// named, typed and audited. private_key is left out of ssh: a multi-line key
+// cannot be typed for comparison.
+var verifyOrder = map[store.Kind][]string{
+	store.KindWeb:   {"username", "password"},
+	store.KindSSH:   {"host", "port", "server_user", "password", "key_path", "passphrase"},
+	store.KindDB:    {"protocol", "host", "port", "server_user", "password", "database"},
+	store.KindRedis: {"host", "port", "password"},
+}
+
+// verifyIdentity is the whole login a kind compares without --field: what
+// logs a person in, rather than where the service lives.
+var verifyIdentity = map[store.Kind][]string{
+	store.KindWeb:   {"username", "password"},
+	store.KindSSH:   {"server_user", "password"},
+	store.KindDB:    {"server_user", "password"},
+	store.KindRedis: {"password"},
+}
+
 // verifyFields names what a `cred verify` request compares. Without --field
 // it is the whole login identity the credential kind holds: a web credential
 // is its username and password, a server credential its user and password.
-// Other fields are either plain metadata or meaningless outside their
-// service, and are not verifiable on their own either.
+// A --field list names any stored fields instead: several at once, comma
+// separated or repeated, compared together in the order the kind spells them.
 func verifyFields(cred *store.Credential, field string) ([]string, error) {
-	s := cred.Secret
 	switch cred.Kind {
-	case store.KindWeb:
-		switch field {
-		case "":
-			return []string{"username", "password"}, nil
-		case "username", "password":
-			return []string{field}, nil
+	case store.KindWeb, store.KindSSH, store.KindDB, store.KindRedis:
+		if strings.TrimSpace(field) == "" {
+			return verifyIdentity[cred.Kind], nil
 		}
-		return nil, fmt.Errorf("web credentials verify username and password only")
-	case store.KindSSH, store.KindDB:
-		switch field {
-		case "":
-			return []string{"server_user", "password"}, nil
-		case "server_user", "password":
-			return []string{field}, nil
+		order := verifyOrder[cred.Kind]
+		wanted := map[string]bool{}
+		for _, name := range strings.Split(field, ",") {
+			name = strings.TrimSpace(name)
+			if name == "" {
+				continue
+			}
+			if name == "private_key" && cred.Kind == store.KindSSH {
+				return nil, fmt.Errorf("a private key cannot be typed for comparison")
+			}
+			known := false
+			for _, comparable := range order {
+				if name == comparable {
+					known = true
+					break
+				}
+			}
+			if !known {
+				return nil, fmt.Errorf("%s credentials verify %s only", cred.Kind, naturalJoin(order))
+			}
+			wanted[name] = true
 		}
-		return nil, fmt.Errorf("%s credentials verify server_user and password only", cred.Kind)
-	case store.KindRedis:
-		// AUTH carries a password and nothing else.
-		if field != "" && field != "password" {
-			return nil, fmt.Errorf("redis credentials verify the password only")
+		if len(wanted) == 0 {
+			return nil, fmt.Errorf("no field named in %q", field)
 		}
-		return []string{"password"}, nil
+		fields := make([]string, 0, len(wanted))
+		for _, name := range order {
+			if wanted[name] {
+				fields = append(fields, name)
+			}
+		}
+		return fields, nil
 	case store.KindEnvVar:
-		vars := s.EnvVars()
-		if _, ok := vars[field]; ok {
-			return []string{field}, nil
-		}
-		if field == "" || field == "value" {
-			names := s.EnvKeys()
+		if strings.TrimSpace(field) == "" || strings.TrimSpace(field) == "value" {
+			names := cred.Secret.EnvKeys()
 			if len(names) == 1 {
 				return names, nil
 			}
 			return nil, fmt.Errorf("envvar credential %q has %d variables; use --field <VAR>", cred.Label, len(names))
 		}
-		return nil, fmt.Errorf("envvar credential %q has no variable named %q", cred.Label, field)
+		var fields []string
+		for _, name := range cred.Secret.EnvKeys() {
+			if wanted := splitField(field, name); wanted {
+				fields = append(fields, name)
+			}
+		}
+		if len(fields) == 0 {
+			return nil, fmt.Errorf("envvar credential %q has no variable named %q", cred.Label, field)
+		}
+		return fields, nil
 	default:
 		if guidance, retired := store.RetiredKind(cred.Kind); retired {
 			return nil, fmt.Errorf("credential kind %q is no longer supported; %s", cred.Kind, guidance)
 		}
 		return nil, fmt.Errorf("credential kind %q cannot be verified", cred.Kind)
 	}
+}
+
+// splitField says whether the comma-separated field list names one field.
+func splitField(list, name string) bool {
+	for _, part := range strings.Split(list, ",") {
+		if strings.TrimSpace(part) == name {
+			return true
+		}
+	}
+	return false
+}
+
+// naturalJoin lists names the way a person reads them.
+func naturalJoin(names []string) string {
+	if len(names) <= 1 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
 // storedValue is what the vault holds for a verifiable field. No stored value
@@ -168,6 +224,22 @@ func storedValue(cred *store.Credential, field string) (string, error) {
 			value = cred.Secret.Password
 		case "server_user":
 			value = cred.Secret.ServerUser
+		case "host":
+			value = cred.Secret.Host
+		case "protocol":
+			value = cred.Secret.Protocol
+		case "database":
+			value = cred.Secret.Database
+		case "key_path":
+			value = cred.Secret.KeyPath
+		case "passphrase":
+			value = cred.Secret.Passphrase
+		case "port":
+			// An unset port is stored as zero, and no port was ever typed as 0.
+			if cred.Secret.Port == 0 {
+				return "", fmt.Errorf("%s credential %q has no stored port", cred.Kind, cred.Label)
+			}
+			value = strconv.Itoa(cred.Secret.Port)
 		}
 	}
 	if value == "" {

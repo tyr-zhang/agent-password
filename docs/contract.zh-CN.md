@@ -36,7 +36,7 @@
   flags: --from
 - `agent-pwd cred rm <label/id>` — 删除凭据
 - `agent-pwd cred show <label/id>` — 仅显示元数据；没有任何路径会打印密钥
-- `agent-pwd cred verify <label/id> [--field <name>]` — 在终端输入几个值与已存储的值比较；只报告是否匹配
+- `agent-pwd cred verify <label/id> [--field <name>[,<name>]]` — 在终端输入几个值与已存储的值比较；只报告是否匹配
   flags: --field
 - `agent-pwd docs [--format md|json]` — 打印由命令注册表生成的 AI 集成契约
   flags: --format

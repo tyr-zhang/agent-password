@@ -92,12 +92,14 @@ func init() {
 	})
 	register(&Command{
 		Name: "cred verify", Group: "Management (human)",
-		Syntax:  "agent-pwd cred verify <label/id> [--field <name>]",
+		Syntax:  "agent-pwd cred verify <label/id> [--field <name>[,<name>]]",
 		Summary: "compare values you type in a terminal with the stored ones; reports only whether they match",
-		Flags:   []Flag{{Name: "field", Summary: "compare this one field; without it the login fields are compared together"}},
+		Flags:   []Flag{{Name: "field", Summary: "compare these fields, comma-separated or repeated; without them the login fields are compared together"}},
 		Doc: []string{
 			"Run it in your own terminal: every value is typed at a prompt, has no flag, cannot be piped and never reaches an agent.",
 			"Without --field, a web credential compares username and password together, and an ssh or db credential server_user and password.",
+			"--field compares any stored fields instead: for ssh host, port, server_user, password, key_path and passphrase; for db protocol, host, port, server_user, password and database; for redis host, port and password; for envvar the variable names. A private key is not typable and a field nothing is stored for is refused.",
+			"Values that are not secret — the user names, host, port, protocol, database and key path — are shown while typed; the rest are read with echo off.",
 			`A match prints {"match": true}; a mismatch prints {"match": false} and exits 1, without saying which value differs.`,
 			"Each mismatch backs the next attempt off (1s, 2s, 4s, 8s) and the fifth stops the daemon.",
 			"A match shows only that the vault holds what you typed, not that the service still accepts it.",
@@ -460,7 +462,7 @@ func parsePort(text string) int {
 func cmdCredVerify(c *Context) int {
 	ref := c.Arg(0)
 	if ref == "" {
-		return c.Fail(1, c.T("usage: cred verify <label/id> [--field <name>]"))
+		return c.Fail(1, c.T("usage: cred verify <label/id> [--field <name>[,<name>]]"))
 	}
 	// Without a terminal nothing can be typed, so the daemon is not asked.
 	if !stdinIsTerminal() {
@@ -507,9 +509,18 @@ var (
 	}
 )
 
+// echoedWhileTyped names the fields shown while typed: everything that is
+// not secret. A user name is shown as when stored, and so are the fields
+// that say where to connect and how — a value one can safely read back over
+// a shoulder, or type again from a note.
+var echoedWhileTyped = map[string]bool{
+	"username": true, "server_user": true, "host": true, "port": true,
+	"protocol": true, "database": true, "key_path": true,
+}
+
 // readVerifyValue reads the value of one field for `cred verify` from the
-// terminal. A user name is shown while it is typed, as when it is stored;
-// every other value is read with echo off. Anything that is not a terminal is
+// terminal. Anything that is not secret is shown while it is typed; every
+// secret value is read with echo off. Anything that is not a terminal is
 // refused: the values must be typed by a person, never piped, scripted or
 // relayed through an agent.
 func readVerifyValue(c *Context, ref, field string) (string, error) {
@@ -519,7 +530,7 @@ func readVerifyValue(c *Context, ref, field string) (string, error) {
 	fmt.Fprint(c.Stderr, c.T("%s (%s): ", field, ref))
 	var b []byte
 	var err error
-	if field == "username" || field == "server_user" {
+	if echoedWhileTyped[field] {
 		b, err = readEchoedLine()
 	} else {
 		b, err = readHiddenLine()

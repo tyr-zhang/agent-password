@@ -198,6 +198,16 @@ func TestCredVerifyTypesWhatTheDaemonNames(t *testing.T) {
 			[]string{"username (site): "}, map[string]any{"username": verifyUser}, "username"},
 		{"a variable", []string{"deploy", "--field", "DEPLOY_TOKEN"}, []string{"DEPLOY_TOKEN"}, verifyToken, verifyUser,
 			[]string{"DEPLOY_TOKEN (deploy): "}, map[string]any{"DEPLOY_TOKEN": verifyToken}, "DEPLOY_TOKEN"},
+		// A comma-separated list: the request carries it as it was typed, and
+		// each field is read the way it is typed — the host shown, the
+		// password hidden.
+		{"a list of fields", []string{"site", "--field", "host,password"}, []string{"host", "password"}, verifySite, verifyUser,
+			[]string{"host (site): ", "password (site): "},
+			map[string]any{"host": verifyUser, "password": verifySite}, "host,password"},
+		{"a list given one field at a time", []string{"site", "--field", "host", "--field", "password"},
+			[]string{"host", "password"}, verifySite, verifyUser,
+			[]string{"host (site): ", "password (site): "},
+			map[string]any{"host": verifyUser, "password": verifySite}, "host,password"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var sent map[string]any
