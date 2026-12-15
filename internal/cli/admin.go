@@ -113,6 +113,19 @@ func init() {
 		},
 	})
 	register(&Command{
+		Name: "cred rename", Group: "Management (human)",
+		Syntax:  "agent-pwd cred rename <label/id> <new-label>",
+		Summary: "change a credential's label; its ID, secret and history stay",
+		Doc: []string{
+			"A label another credential already answers to is refused; re-adding it with `cred add` is the way to replace one.",
+			"References by the old label stop resolving; the ID keeps working.",
+		},
+		Run: func(c *Context) int {
+			result, e := callDaemon("cred.rename", map[string]any{"id": c.Arg(0), "label": c.Arg(1)})
+			return emit(c, result, e)
+		},
+	})
+	register(&Command{
 		Name: "cred restore", Group: "Management (human)", Syntax: "agent-pwd cred restore --from <backup>",
 		Summary: "restore a vault backup after explicit human verification",
 		Flags:   []Flag{{Name: "from", Summary: "path to vault.dat.bak.N"}},
@@ -165,6 +178,21 @@ func init() {
 			}
 			return emit(c, map[string]any{"status": strings.TrimSpace(s)}, nil)
 		}})
+	register(&Command{
+		Name: "upgrade", Group: "Management (human)",
+		Syntax:  "agent-pwd upgrade [--check] [--version <tag>]",
+		Summary: "replace the installed binary with a newer release and restart the daemon",
+		Flags: []Flag{
+			{Name: "check", Bool: true, Summary: "report the latest release without installing anything"},
+			{Name: "version", Summary: "release tag to install; needed to replace a development build"},
+		},
+		Doc: []string{
+			"Downloads come from this project's GitHub releases and are checked against the release's checksums.txt, which is unsigned.",
+			`A development build (version "dev") is left alone unless --version names the release to install.`,
+			"The previous binary is kept as agent-pwd.prev. A running daemon is restarted, which locks every vault: run agent-pwd unlock afterwards.",
+		},
+		Run: cmdUpgrade,
+	})
 	register(&Command{Name: "daemon", Group: "Internal", Syntax: "agent-pwd daemon [--foreground]",
 		Hidden: true, Summary: "run the resident daemon (never started implicitly)",
 		Flags: []Flag{{Name: "foreground", Bool: true, Summary: "stay attached to the terminal"}},
@@ -183,7 +211,11 @@ func init() {
 				}
 				return 0
 			}
-			if err := detachDaemon(); err != nil {
+			exe, err := os.Executable()
+			if err != nil {
+				return c.Fail(1, err.Error())
+			}
+			if err := detachDaemon(exe); err != nil {
 				return c.Fail(1, err.Error())
 			}
 			return 0

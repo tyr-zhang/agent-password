@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 
 	"golang.org/x/sys/unix"
@@ -48,12 +47,27 @@ func (darwinPlatform) SecurityNote() string {
 	return "macOS: the vault is unlocked with the master password; same-user malware is outside the trust model."
 }
 
+const serviceLabel = "com.tyrzhang.agent-pwd"
+
 func (darwinPlatform) ServiceStatus() (string, error) {
-	out, err := exec.Command("launchctl", "list", "com.tyrzhang.agent-pwd").CombinedOutput()
+	out, err := callService("launchctl", "list", serviceLabel)
 	if err != nil {
 		return "not installed", nil
 	}
 	return string(out), nil
+}
+
+// RestartService restarts the daemon under launchd. `kickstart -k` is the one
+// command that ends the instance launchd holds, even one that has lost its
+// socket to another daemon and cannot be reached, and starts it again on the
+// binary now installed at the path the agent names. The kill is not gentle:
+// an upgrade asks the daemon to stop first, so that the keys are dropped in
+// an orderly way before this runs.
+func (darwinPlatform) RestartService() error {
+	if _, err := callService("launchctl", "list", serviceLabel); err != nil {
+		return ErrNoService
+	}
+	return runService("launchctl", "kickstart", "-k", fmt.Sprintf("gui/%d/%s", os.Getuid(), serviceLabel))
 }
 
 func (darwinPlatform) InstallService(execPath string) error {
@@ -65,16 +79,15 @@ func (darwinPlatform) InstallService(execPath string) error {
 	if err != nil {
 		return err
 	}
-	label := "com.tyrzhang.agent-pwd"
-	plist := launchAgentPlist(label, execPath, filepath.Join(dir, "daemon.log"))
-	target := filepath.Join(home, "Library", "LaunchAgents", label+".plist")
+	plist := launchAgentPlist(serviceLabel, execPath, filepath.Join(dir, "daemon.log"))
+	target := filepath.Join(home, "Library", "LaunchAgents", serviceLabel+".plist")
 	if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
 		return err
 	}
 	if err := os.WriteFile(target, []byte(plist), 0644); err != nil {
 		return err
 	}
-	return exec.Command("launchctl", "load", target).Run()
+	return runService("launchctl", "load", target)
 }
 
 func (darwinPlatform) UninstallService() error {
@@ -82,8 +95,8 @@ func (darwinPlatform) UninstallService() error {
 	if err != nil {
 		return err
 	}
-	target := filepath.Join(home, "Library", "LaunchAgents", "com.tyrzhang.agent-pwd.plist")
-	_ = exec.Command("launchctl", "unload", target).Run()
+	target := filepath.Join(home, "Library", "LaunchAgents", serviceLabel+".plist")
+	_ = runService("launchctl", "unload", target)
 	return os.Remove(target)
 }
 

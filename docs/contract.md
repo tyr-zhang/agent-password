@@ -31,6 +31,7 @@ All action commands emit JSON by default. Secrets never appear in output.
 - `agent-pwd cred add <web|ssh|db|redis|envvar> <label>` — interactively add a credential; secret fields never enter shell history
   flags: --secret --tags --port
 - `agent-pwd cred list` — list credential metadata
+- `agent-pwd cred rename <label/id> <new-label>` — change a credential's label; its ID, secret and history stay
 - `agent-pwd cred restore --from <backup>` — restore a vault backup after explicit human verification
   flags: --from
 - `agent-pwd cred rm <label/id>` — delete a credential
@@ -52,6 +53,8 @@ All action commands emit JSON by default. Secrets never appear in output.
 - `agent-pwd status` — show daemon, session and KDF status (no secrets)
 - `agent-pwd unlock` — unlock the session in the running daemon
   flags: --password --duration
+- `agent-pwd upgrade [--check] [--version <tag>]` — replace the installed binary with a newer release and restart the daemon
+  flags: --check --version
 - `agent-pwd vault list` — list vaults with their initialized and unlocked state
 - `agent-pwd version` — print the agent-pwd build version
 ## AI integration contract
@@ -68,6 +71,7 @@ Never try to print, dump, guess or exfiltrate a plaintext secret. There is no `c
 - `cred show` returns metadata only; reading vault.dat or audit.log never yields plaintext.
 - Probing daemon memory or the IPC socket for keys is outside the CLI contract and will not help.
 - `cred verify` is a human's way to check stored values: never run it, feed it values, or ask for any to compare.
+- `upgrade` replaces the binary and restarts the daemon, which locks every vault: never run it yourself, ask the user to.
 - Nothing asks a human mid-action: an unlocked vault runs what you request, so request only what the
   user asked for. A locked vault (exit 20) means you must ask the user to unlock it; never try to work around it.
 

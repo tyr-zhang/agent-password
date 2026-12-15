@@ -31,6 +31,7 @@
 - `agent-pwd cred add <web|ssh|db|redis|envvar> <label>` — 以交互方式添加凭据；敏感字段不会进入 shell 历史
   flags: --secret --tags --port
 - `agent-pwd cred list` — 列出凭据元数据
+- `agent-pwd cred rename <label/id> <new-label>` — 修改凭据的 label；其 ID、密钥和历史记录保持不变
 - `agent-pwd cred restore --from <backup>` — 经过明确的人工验证后恢复 vault 备份
   flags: --from
 - `agent-pwd cred rm <label/id>` — 删除凭据
@@ -52,6 +53,8 @@
 - `agent-pwd status` — 显示 daemon、session 和 KDF 状态（不含密钥）
 - `agent-pwd unlock` — 解锁正在运行的 daemon 中的 session
   flags: --password --duration
+- `agent-pwd upgrade [--check] [--version <tag>]` — 把已安装的二进制替换为更新的发布版，并重启 daemon
+  flags: --check --version
 - `agent-pwd vault list` — 列出所有 vault 及其初始化和解锁状态
 - `agent-pwd version` — 打印 agent-pwd 的构建版本
 ## AI 集成契约
@@ -68,6 +71,7 @@ agent-pwd 是凭据代理：你可以使用（USE）凭据，但不能读取（R
 - `cred show` 只返回元数据；读取 vault.dat 或 audit.log 永远得不到明文。
 - 探测 daemon 内存或 IPC socket 以寻找密钥不属于 CLI 契约，也不会有帮助。
 - `cred verify` 是供人核对已存值的命令：绝不要运行它、向它传入值，或向用户索要比对值。
+- `upgrade` 会替换二进制并重启 daemon，从而锁定所有 vault：绝不要自行运行，请让用户来运行。
 - 动作执行过程中不会再询问人类：vault 一旦解锁，你请求什么就执行什么，所以只请求用户真正要求的事。
   vault 处于锁定状态（退出码 20）时必须请用户解锁，绝不要绕开。
 

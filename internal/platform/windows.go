@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"time"
 	"unsafe"
@@ -99,21 +98,35 @@ func (windowsPlatform) SecurityNote() string {
 }
 
 func (windowsPlatform) ServiceStatus() (string, error) {
-	out, err := exec.Command("schtasks", "/Query", "/TN", "agent-pwd").CombinedOutput()
+	out, err := callService("schtasks", "/Query", "/TN", serviceTask)
 	if err != nil {
 		return "not installed", nil
 	}
 	return string(out), nil
 }
 
+const serviceTask = "agent-pwd"
+
+// RestartService restarts the daemon under its scheduled task, which only
+// runs at logon. Ending the task first is what stops a daemon that predates
+// the operation by which a daemon stops itself; on one that has already
+// stopped it fails, which says nothing.
+func (windowsPlatform) RestartService() error {
+	if _, err := callService("schtasks", "/Query", "/TN", serviceTask); err != nil {
+		return ErrNoService
+	}
+	_ = runService("schtasks", "/End", "/TN", serviceTask)
+	return runService("schtasks", "/Run", "/TN", serviceTask)
+}
+
 func (windowsPlatform) InstallService(execPath string) error {
 	task := fmt.Sprintf(`"%s" daemon --foreground`, execPath)
-	return exec.Command("schtasks", "/Create", "/TN", "agent-pwd", "/TR", task,
-		"/SC", "ONLOGON", "/RL", "LIMITED", "/F").Run()
+	return runService("schtasks", "/Create", "/TN", serviceTask, "/TR", task,
+		"/SC", "ONLOGON", "/RL", "LIMITED", "/F")
 }
 
 func (windowsPlatform) UninstallService() error {
-	return exec.Command("schtasks", "/Delete", "/TN", "agent-pwd", "/F").Run()
+	return runService("schtasks", "/Delete", "/TN", serviceTask, "/F")
 }
 
 func describeClient(name string) string {

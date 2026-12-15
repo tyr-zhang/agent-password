@@ -110,6 +110,16 @@ agent-pwd service uninstall          # 删除当前用户的自启动项
 升级步骤：
 
 ```bash
+agent-pwd upgrade --check            # 只报告最新发布版，不安装
+agent-pwd upgrade                    # 安装并重启 daemon
+agent-pwd upgrade --version v1.1.0   # 安装指定的发布版
+```
+
+`upgrade` 从本项目的 GitHub releases 下载，并在改动磁盘上任何东西之前用发布版的 `checksums.txt` 校验压缩包。新二进制会先试运行一次，确认它报告的版本就是要安装的版本。上一版二进制保留在同目录的 `agent-pwd.prev`，可手工放回。正在运行的 daemon 会被请求停止（这会锁定所有 vault），然后在新二进制上重启；之后请执行 `agent-pwd unlock`。开发构建（version 为 `dev`）不用 `--version` 指定时不会被替换；显式指定更旧的发布版时会给出警告：两者都可能读不了当前的 vault。请以安装 `agent-pwd` 的那个用户运行，不要用 root。在 GitHub 限流的网络上，用 `--version <tag>` 指定发布版，稍后再试。
+
+从源码升级：
+
+```bash
 git -C agent-password pull
 cd agent-password && make build
 cp bin/agent-pwd ~/.local/bin/agent-pwd
@@ -269,15 +279,18 @@ agent-pwd cred add envvar deploy-token \
 - 任何引用凭据的地方都可用 `--cred github`（label）或 `cred_...` ID。人和 agent 都应使用 label。
 - 解析顺序是确定的：先匹配所有 label，再匹配 ID。如果某个凭据的 label 恰好等于另一个凭据的 ID，label 优先。
 
-查看与删除：
+查看、改名与删除：
 
 ```bash
 agent-pwd cred list                  # 仅元数据：id、kind、label、tags、时间戳
 agent-pwd cred show github           # 按 label；只有元数据，不存在输出 secret 的路径
 agent-pwd cred show cred_ab12cd34ef567890
+agent-pwd cred rename github gh      # 把凭据移到新的 label
 agent-pwd cred rm github             # 按 label
 agent-pwd cred rm cred_ab12cd34ef567890
 ```
+
+`cred rename <label/id> <new-label>` 只改 label：ID、secret、tags 和 `created_at` 都保持不变，审计日志指向的还是同一个凭据，按 ID 的引用也继续有效。别的凭据已经应答的 label 会被拒绝——改名不替换任何东西；想替换请用 `cred add` 重新添加。label 按 vault 隔离，两个 vault 可以持有相同的 label。
 
 自己核对已存的登录信息：
 
@@ -507,7 +520,7 @@ agent-pwd docs --format json
 | 初始化 / 解锁 / 锁定 / 查看 | `agent-pwd init` / `agent-pwd unlock` / `agent-pwd lock [--all]` / `agent-pwd status` |
 | 多 vault | `agent-pwd --vault <name> <command>`（默认 `default`，也可用 `AGENT_PWD_VAULT`）；`agent-pwd vault list` |
 | 添加凭据 | `agent-pwd cred add <web|ssh|db|redis|envvar> <label> [--secret JSON] [--tags a,b] [--port N]` |
-| 列表 / 查看 / 删除 / 恢复 | `agent-pwd cred list` / `agent-pwd cred show <label/id>` / `agent-pwd cred rm <label/id>` / `agent-pwd cred restore --from <backup>` |
+| 列表 / 查看 / 改名 / 删除 / 恢复 | `agent-pwd cred list` / `agent-pwd cred show <label/id>` / `agent-pwd cred rename <label/id> <new-label>` / `agent-pwd cred rm <label/id>` / `agent-pwd cred restore --from <backup>` |
 | 核对已存的登录信息 | `agent-pwd cred verify <label/id> [--field <name>]`（手动输入这些值；仅限终端） |
 | SSH | `agent-pwd ssh exec --cred <label/id> -- '<command>' [--insecure-host-key]` |
 | SQL | `agent-pwd sql query --cred <label/id> -- '<SQL>' [--arg v]...` |
