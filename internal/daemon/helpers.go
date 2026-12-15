@@ -207,6 +207,8 @@ func (d *vaultCtx) handleAdmin(req protocol.Request) protocol.Response {
 		return protocol.OK(map[string]any{"status": "removed", "id": ref})
 	case "cred.verify":
 		return d.credVerify(req)
+	case "cred.rename":
+		return d.credRename(req)
 	case "audit.tail":
 		recs, err := audit.Tail(d.auditPath, argInt(req.Args, "n", 50))
 		if err != nil {
@@ -328,6 +330,36 @@ func (d *vaultCtx) credAdd(req protocol.Request) protocol.Response {
 	}
 	d.redactor.Reset(secretsOf(body)...)
 	return protocol.OK(map[string]any{"credential": store.Public(&c)})
+}
+
+// credRename changes the label a credential is found by. Everything else
+// stays as it is: the ID (so the audit trail keeps pointing at the same
+// credential), the secret, the tags and when it was created.
+func (d *vaultCtx) credRename(req protocol.Request) protocol.Response {
+	body, err := d.store.Body()
+	if err != nil {
+		return protocol.Fail(protocol.CodeInternal, err.Error())
+	}
+	label := argString(req.Args, "label")
+	if label == "" {
+		return protocol.Fail(protocol.CodeBadArgs, "a new label is required")
+	}
+	ref := argString(req.Args, "id")
+	idx := findCredentialIndex(body, ref)
+	if idx < 0 {
+		return protocol.Fail(protocol.CodeNotFound, "credential not found")
+	}
+	// A label another credential already answers to is not taken: a rename
+	// replaces nothing, while `cred add` on an existing label does.
+	if other := findCredentialIndex(body, label); other >= 0 && other != idx {
+		return protocol.Fail(protocol.CodeBadArgs, "label is already in use")
+	}
+	body.Credentials[idx].Label = label
+	body.Credentials[idx].UpdatedAt = time.Now()
+	if err := d.store.Save(body); err != nil {
+		return protocol.Fail(protocol.CodeInternal, err.Error())
+	}
+	return protocol.OK(map[string]any{"status": "renamed", "credential": store.Public(&body.Credentials[idx])})
 }
 
 func validateSecret(kind store.Kind, s *store.Secret) error {

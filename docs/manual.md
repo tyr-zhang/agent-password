@@ -279,15 +279,18 @@ Overwrite-by-label semantics:
 - Use `--cred github` (label) or the `cred_...` ID anywhere a credential is referenced. Labels are what humans and agents should use.
 - Resolution is deterministic: all labels are checked first, then IDs. If one credential's label equals another credential's ID, the label match wins.
 
-Inspect and remove:
+Inspect, rename and remove:
 
 ```bash
 agent-pwd cred list                  # metadata only: id, kind, label, tags, timestamps
 agent-pwd cred show github           # by label; only metadata, no secret output path exists
 agent-pwd cred show cred_ab12cd34ef567890
+agent-pwd cred rename github gh      # move a credential to a new label
 agent-pwd cred rm github             # by label
 agent-pwd cred rm cred_ab12cd34ef567890
 ```
+
+`cred rename <label/id> <new-label>` changes only the label: the ID, the secret, the tags and `created_at` stay, so the audit trail keeps naming the same credential and outstanding references by ID keep working. A label another credential already answers to is refused — a rename replaces nothing; re-adding it with `cred add` is the way to replace one. Labels are per vault, so two vaults can hold the same label.
 
 Check a stored login yourself:
 
@@ -516,7 +519,7 @@ There is no approval step and no policy engine: an unlocked vault executes whate
 | Initialize / unlock / lock / inspect | `agent-pwd init` / `agent-pwd unlock` / `agent-pwd lock [--all]` / `agent-pwd status` |
 | Vaults | `agent-pwd --vault <name> <command>` (default `default`, also `AGENT_PWD_VAULT`); `agent-pwd vault list` |
 | Add credentials | `agent-pwd cred add <web|ssh|db|redis|envvar> <label> [--secret JSON] [--tags a,b] [--port N]` |
-| List / show / remove / restore | `agent-pwd cred list` / `agent-pwd cred show <label/id>` / `agent-pwd cred rm <label/id>` / `agent-pwd cred restore --from <backup>` |
+| List / show / rename / remove / restore | `agent-pwd cred list` / `agent-pwd cred show <label/id>` / `agent-pwd cred rename <label/id> <new-label>` / `agent-pwd cred rm <label/id>` / `agent-pwd cred restore --from <backup>` |
 | Check a stored login | `agent-pwd cred verify <label/id> [--field <name>]` (type the values; terminal only) |
 | SSH | `agent-pwd ssh exec --cred <label/id> -- '<command>' [--insecure-host-key]` |
 | SQL | `agent-pwd sql query --cred <label/id> -- '<SQL>' [--arg v]...` |

@@ -113,6 +113,19 @@ func init() {
 		},
 	})
 	register(&Command{
+		Name: "cred rename", Group: "Management (human)",
+		Syntax:  "agent-pwd cred rename <label/id> <new-label>",
+		Summary: "change a credential's label; its ID, secret and history stay",
+		Doc: []string{
+			"A label another credential already answers to is refused; re-adding it with `cred add` is the way to replace one.",
+			"References by the old label stop resolving; the ID keeps working.",
+		},
+		Run: func(c *Context) int {
+			result, e := callDaemon("cred.rename", map[string]any{"id": c.Arg(0), "label": c.Arg(1)})
+			return emit(c, result, e)
+		},
+	})
+	register(&Command{
 		Name: "cred restore", Group: "Management (human)", Syntax: "agent-pwd cred restore --from <backup>",
 		Summary: "restore a vault backup after explicit human verification",
 		Flags:   []Flag{{Name: "from", Summary: "path to vault.dat.bak.N"}},

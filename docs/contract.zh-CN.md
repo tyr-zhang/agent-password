@@ -31,6 +31,7 @@
 - `agent-pwd cred add <web|ssh|db|redis|envvar> <label>` — 以交互方式添加凭据；敏感字段不会进入 shell 历史
   flags: --secret --tags --port
 - `agent-pwd cred list` — 列出凭据元数据
+- `agent-pwd cred rename <label/id> <new-label>` — 修改凭据的 label；其 ID、密钥和历史记录保持不变
 - `agent-pwd cred restore --from <backup>` — 经过明确的人工验证后恢复 vault 备份
   flags: --from
 - `agent-pwd cred rm <label/id>` — 删除凭据

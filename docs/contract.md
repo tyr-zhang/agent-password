@@ -31,6 +31,7 @@ All action commands emit JSON by default. Secrets never appear in output.
 - `agent-pwd cred add <web|ssh|db|redis|envvar> <label>` — interactively add a credential; secret fields never enter shell history
   flags: --secret --tags --port
 - `agent-pwd cred list` — list credential metadata
+- `agent-pwd cred rename <label/id> <new-label>` — change a credential's label; its ID, secret and history stay
 - `agent-pwd cred restore --from <backup>` — restore a vault backup after explicit human verification
   flags: --from
 - `agent-pwd cred rm <label/id>` — delete a credential
