@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>agent-pwd — a credential vault for AI agents</title>
+<meta name="description" content="agent-pwd is a credential proxy for AI agents: agents can USE credentials but never READ them. Encrypted vault, action execution, redacted output, hash-chained audit — installed with one line.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="agent-pwd — a credential vault for AI agents">
+<meta property="og:description" content="Credentials you can use, but never read. Encrypted vault, actions, redaction, hash-chained audit — one-line install.">
+<meta property="og:url" content="https://tyr-zhang.github.io/agent-password/en/">
+<meta name="theme-color" content="#0b0f14">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+
+<nav>
+  <div class="inner">
+    <a class="brand" href="#top">agent-pwd</a>
+    <div class="links">
+      <a href="#features">Features</a>
+      <a href="#install">Install</a>
+      <a href="#quickstart">Quick start</a>
+      <a href="#design">Design</a>
+      <a href="#security">Security model</a>
+      <a href="#docs">Docs</a>
+      <a href="../">简体中文</a>
+      <a class="github" href="https://github.com/tyr-zhang/agent-password" target="_blank" rel="noopener">GitHub</a>
+    </div>
+  </div>
+</nav>
+
+<main id="top">
+
+<!-- ============ HERO ============ -->
+<section class="hero">
+  <h1>agent-pwd</h1>
+  <p class="tagline">A credential vault for AI agents — <strong>credentials you can use, but never read</strong></p>
+  <div class="badges">
+    <span class="badge">Go · single binary</span>
+    <span class="badge">macOS / Linux / Windows</span>
+    <span class="badge">AES-256-GCM + Argon2id</span>
+    <span class="badge">hash-chained audit</span>
+    <span class="badge">English + 简体中文</span>
+  </div>
+  <div class="terminal">
+    <div class="bar"><i></i><i></i><i></i></div>
+<pre><span class="c"># macOS / Linux</span>
+curl -fsSL https://raw.githubusercontent.com/tyr-zhang/agent-password/main/install.sh | bash
+
+<span class="c"># Windows PowerShell</span>
+irm https://raw.githubusercontent.com/tyr-zhang/agent-password/main/install.ps1 | iex</pre>
+  </div>
+</section>
+
+<!-- ============ FEATURES ============ -->
+<section id="features">
+  <h2><span class="anchor">01</span>Features</h2>
+  <p class="lead">Secrets live in one resident daemon. It connects, queries and spawns for you — plaintext never leaves the daemon, never enters an AI's context.</p>
+
+  <div class="grid">
+    <div class="card">
+      <h3>Five credential kinds</h3>
+      <p><code>web</code> (user name + password), <code>ssh</code>, <code>db</code> (MySQL / PostgreSQL), <code>redis</code> and <code>envvar</code> (any number of variables). The label is the primary key for adding, referring and renaming.</p>
+    </div>
+    <div class="card">
+      <h3>Actions, not values</h3>
+      <p><code>ssh exec</code> with strict known_hosts; <code>sql query</code> with bound parameters; <code>redis cmd</code> runs the command as typed, writes included, always audited<span class="tag">v1.2.0+</span>; <code>env run</code> injects variables into a child process. Output is redacted and capped.</p>
+    </div>
+    <div class="card">
+      <h3>fill handles</h3>
+      <p>Carry up to eight field values into a trusted child process through environment variables and stdin. One-shot, expiring after 60 seconds. The value is never printed.</p>
+    </div>
+    <div class="card">
+      <h3>cred verify</h3>
+      <p>You type at a terminal, the daemon answers only match or mismatch — never which value differs. Terminal-only, backs off per attempt, the fifth mismatch stops the daemon. Any stored field can be compared<span class="tag">v1.2.0+</span>.</p>
+    </div>
+    <div class="card">
+      <h3>Multiple vaults</h3>
+      <p>Each vault has its own master password, session, audit chain, backups and known_hosts. Unlocking one leaves the others locked; one flag switches between them.</p>
+    </div>
+    <div class="card">
+      <h3>Hash-chained audit</h3>
+      <p>Every action is written before it runs and after it completes, on a tamper-evident chain; <code>audit verify</code> checks the whole chain. Records carry field names, never values.</p>
+    </div>
+    <div class="card">
+      <h3>Resident daemon + autostart</h3>
+      <p>A per-user LaunchAgent, systemd unit or scheduled task keeps it running; idle and hard timeouts lock the session, master-password failures back off, the fifth stops the daemon.</p>
+    </div>
+    <div class="card">
+      <h3>Self-upgrade</h3>
+      <p><code>agent-pwd upgrade</code> downloads from GitHub releases, verifies the checksum, runs the new binary once, and brings the running daemon onto it. The previous binary is kept as <code>agent-pwd.prev</code>.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ INSTALL ============ -->
+<section id="install">
+  <h2><span class="anchor">02</span>Install</h2>
+  <p class="lead">Both installers resolve the latest release, verify it against the release's checksums.txt, and install per user — <code>~/.local/bin</code> on macOS / Linux, <code>%LOCALAPPDATA%\Programs\agent-pwd</code> on Windows. Building from source needs Go 1.25+.</p>
+
+  <div class="steps">
+    <div class="step">
+      <h3>One line (recommended)</h3>
+      <p>Download, verify, install, PATH hint — one step. Pin a version with <code>bash -s -- --version v1.1.0</code> (PowerShell: <code>$env:AGENT_PWD_VERSION = 'v1.1.0'</code>).</p>
+    </div>
+    <div class="step">
+      <h3>From source</h3>
+      <p><code>git clone</code>, <code>make build</code>, copy <code>bin/agent-pwd</code> onto your PATH. CGO is off, cross-compiling works out of the box.</p>
+    </div>
+    <div class="step">
+      <h3>Upgrade</h3>
+      <p><code>agent-pwd upgrade --check</code> names the newest release; <code>agent-pwd upgrade</code> replaces the binary and restarts the daemon. Re-running the installer works too.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ QUICK START ============ -->
+<section id="quickstart">
+  <h2><span class="anchor">03</span>Quick start</h2>
+  <p class="lead">Five commands from an empty directory to "the agent uses your credentials and never sees them".</p>
+
+  <div class="terminal">
+    <div class="bar"><i></i><i></i><i></i></div>
+<pre><span class="c"># 1. Create the vault and its master password</span>
+agent-pwd init
+
+<span class="c"># 2. Start the daemon (or install the autostart service)</span>
+agent-pwd daemon &amp;
+agent-pwd service install
+
+<span class="c"># 3. Unlock the session</span>
+agent-pwd unlock
+
+<span class="c"># 4. Store a credential (the label is the primary key)</span>
+agent-pwd cred add web github
+
+<span class="c"># 5. Let the agent use it — actions run, plaintext never returns</span>
+agent-pwd ssh exec --cred bastion -- 'uptime'
+agent-pwd sql query --cred prod-mysql -- 'SELECT 1'
+agent-pwd env run --cred deploy-token -- ./deploy.sh</pre>
+  </div>
+
+  <p class="lead" style="margin-top:20px">The contract for an AI is one sentence: <strong>you can USE credentials, you cannot READ them.</strong> The full integration contract is generated by <code>agent-pwd docs</code> straight from the command registry, so it never drifts from the binary you installed.</p>
+</section>
+
+<!-- ============ DESIGN ============ -->
+<section id="design">
+  <h2><span class="anchor">04</span>Design</h2>
+  <p class="lead">All of agent-pwd comes down to one move: turning "please don't" into structure — what an action can do is decided by the credential kind, what it can return is refused by the type system, and what ran is remembered by a hash chain.</p>
+
+  <div class="pillars">
+    <div class="pillar">
+      <h3>Use, never read</h3>
+      <p>Decrypted values live only in the daemon's memory. The credential type the CLI returns has no Secret field at all; every output passes a redactor; the audit carries hashes. No HTTP API, no MCP server, no command prints a stored value.</p>
+    </div>
+    <div class="pillar">
+      <h3>Unlocked means allowed</h3>
+      <p>No policy engine, no confirmation step. An unlocked vault runs everything its credential kinds support; if an action must be impossible, do not store the credential. The lock is the boundary.</p>
+    </div>
+    <div class="pillar">
+      <h3>Defense in depth</h3>
+      <p>Argon2id derivation, AES-256-GCM encryption with an AAD-bound header, atomic writes and encrypted backup rotation; a 0600 same-user unix socket; idle and hard timeouts; an audit entry before and after every action.</p>
+    </div>
+  </div>
+
+  <div class="arch">
+    <svg viewBox="0 0 720 240" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="agent-pwd architecture">
+      <g font-family="ui-monospace,Menlo,monospace" font-size="13" text-anchor="middle">
+        <rect x="20" y="80" width="130" height="56" rx="10" fill="none" stroke="#1f2732"/>
+        <rect x="210" y="80" width="130" height="56" rx="10" fill="none" stroke="#34d399"/>
+        <rect x="410" y="20" width="130" height="56" rx="10" fill="none" stroke="#34d399"/>
+        <rect x="410" y="90" width="130" height="56" rx="10" fill="none" stroke="#1f2732"/>
+        <rect x="410" y="160" width="130" height="56" rx="10" fill="none" stroke="#1f2732"/>
+        <rect x="600" y="90" width="100" height="56" rx="10" fill="none" stroke="#1f2732"/>
+        <text x="85" y="104" fill="#dbe4ee">AI agent / CLI</text>
+        <text x="85" y="122" fill="#8fa0b3" font-size="11">agent / human</text>
+        <text x="275" y="104" fill="#dbe4ee">daemon</text>
+        <text x="275" y="122" fill="#8fa0b3" font-size="11">the only one holding plaintext</text>
+        <text x="475" y="44" fill="#dbe4ee">vault.dat</text>
+        <text x="475" y="62" fill="#8fa0b3" font-size="11">AES-256-GCM</text>
+        <text x="475" y="114" fill="#dbe4ee">audit.log</text>
+        <text x="475" y="132" fill="#8fa0b3" font-size="11">hash chain</text>
+        <text x="475" y="184" fill="#dbe4ee">known_hosts</text>
+        <text x="475" y="202" fill="#8fa0b3" font-size="11">per vault</text>
+        <text x="650" y="114" fill="#dbe4ee">targets</text>
+        <text x="650" y="132" fill="#8fa0b3" font-size="11">ssh/db/redis/children</text>
+      </g>
+      <g stroke="#34d399" stroke-width="1.5" fill="none">
+        <path d="M150 108 H 210"/>
+        <path d="M340 108 H 380 V 48 H 410"/>
+        <path d="M340 108 H 410"/>
+        <path d="M340 108 H 380 V 188 H 410"/>
+        <path d="M540 108 H 600"/>
+      </g>
+      <g font-family="ui-monospace,Menlo,monospace" font-size="11" fill="#8fa0b3">
+        <text x="165" y="100">unix socket</text>
+        <text x="165" y="114" font-size="10">0600 · same user</text>
+      </g>
+    </svg>
+    <p class="cap">The CLI only forwards requests to the daemon; plaintext lives in the middle box alone, and what leaves on the right is a protocol handshake or an injected variable.</p>
+  </div>
+</section>
+
+<!-- ============ SECURITY ============ -->
+<section id="security">
+  <h2><span class="anchor">05</span>Security model</h2>
+  <p class="lead">Stated plainly: what is trusted, what is refused, what is out of scope — a vague promise is worse than none.</p>
+
+  <table class="model">
+    <tr><th>Trusted</th><th>Refused</th></tr>
+    <tr>
+      <td>An unlocked session means the operator is present. An unlocked vault runs everything its credential kinds support, immediately.</td>
+      <td>Any command returning a stored plaintext. <code>cred show</code> is metadata only; there is no <code>--secret</code>, no HTTP API, no MCP server.</td>
+    </tr>
+    <tr>
+      <td>Whatever you run under your own OS account.</td>
+      <td>SSH connections to an unknown host key (trust it once, or pass <code>--insecure-host-key</code> for one action).</td>
+    </tr>
+    <tr>
+      <td>The operating-system account is the real security floor.</td>
+      <td>Same-user malware reading daemon memory by ptrace — outside the threat model, stated as such in the docs.</td>
+    </tr>
+    <tr>
+      <td>A locked vault lets nothing happen. Idle and hard timeouts lock it by themselves.</td>
+      <td>Master-password guessing — Argon2id derivation, exponential backoff, the fifth failure stops the daemon.</td>
+    </tr>
+  </table>
+</section>
+
+<!-- ============ DOCS ============ -->
+<section id="docs">
+  <h2><span class="anchor">06</span>Docs</h2>
+  <p class="lead">Everything ships with the repository, in both languages, generated from the same source as the binary.</p>
+
+  <div class="docs">
+    <div class="doc">
+      <h3>Operator manual</h3>
+      <p>The complete reference: install, vaults, credentials, actions, audit, troubleshooting.</p>
+      <a href="https://github.com/tyr-zhang/agent-password/blob/main/docs/manual.md">English</a> ·
+      <a href="https://github.com/tyr-zhang/agent-password/blob/main/docs/manual.zh-CN.md">简体中文</a>
+    </div>
+    <div class="doc">
+      <h3>AI integration contract</h3>
+      <p>The full contract for AI agents, generated by <code>agent-pwd docs</code> from the command registry.</p>
+      <a href="https://github.com/tyr-zhang/agent-password/blob/main/docs/contract.md">English</a> ·
+      <a href="https://github.com/tyr-zhang/agent-password/blob/main/docs/contract.zh-CN.md">简体中文</a>
+    </div>
+    <div class="doc">
+      <h3>Samples</h3>
+      <p>Copy-paste commands for every scenario, including a browser-automation demo.</p>
+      <a href="https://github.com/tyr-zhang/agent-password/tree/main/samples">samples/</a>
+    </div>
+    <div class="doc">
+      <h3>Claude skill</h3>
+      <p>A ready-to-use agent-pwd skill for any skill-capable AI client.</p>
+      <a href="https://github.com/tyr-zhang/agent-password/tree/main/skills/agent-pwd">skills/agent-pwd/</a>
+    </div>
+    <div class="doc">
+      <h3>Changelog</h3>
+      <p>Every change of every release, kept in Keep a Changelog form.</p>
+      <a href="https://github.com/tyr-zhang/agent-password/blob/main/CHANGELOG.md">CHANGELOG.md</a>
+    </div>
+    <div class="doc">
+      <h3>Security policy</h3>
+      <p>Report suspected vulnerabilities privately, not in an issue.</p>
+      <a href="https://github.com/tyr-zhang/agent-password/blob/main/SECURITY.md">English</a> ·
+      <a href="https://github.com/tyr-zhang/agent-password/blob/main/SECURITY.zh-CN.md">简体中文</a>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <a href="https://github.com/tyr-zhang/agent-password">tyr-zhang/agent-password</a>
+  <span class="sep">·</span>
+  <a href="https://github.com/tyr-zhang/agent-password/releases">Releases</a>
+  <span class="sep">·</span>this site is published straight from the repository's <code>site/</code> directory — no build step
+</footer>
+
+</body>
+</html>
