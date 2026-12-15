@@ -8,6 +8,8 @@ English | [简体中文](README.zh-CN.md)
 
 A personal credential proxy for AI agents. Secrets are stored encrypted in a single file; agents receive **actions**, never plaintext. The CLI is the only interface — no HTTP API, no MCP server, no GUI.
 
+**[Website](https://tyr-zhang.github.io/agent-password/en/) · [官网](https://tyr-zhang.github.io/agent-password/)**
+
 ## Why
 
 Traditional password managers optimize for humans reading secrets. This project optimizes for the opposite: an AI can *use* a credential to complete a task but cannot read the credential itself.

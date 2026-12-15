@@ -31,3 +31,16 @@ jobs:
           path: site
       - id: deployment
         uses: actions/deploy-pages@v4
+
+      # What was published is what a browser gets: say so, or fail the run.
+      - name: Smoke check the published pages
+        run: |
+          base="${{ steps.deployment.outputs.page_url }}"
+          for path in "" "en/" "favicon.svg" "assets/style.css"; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "${base}${path}")
+            if [ "$code" != "200" ]; then
+              echo "::error::${base}${path} answered ${code}"
+              exit 1
+            fi
+          done
+          echo "all published pages answered 200"

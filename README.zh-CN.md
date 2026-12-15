@@ -8,6 +8,8 @@
 
 个人自用的 AI 凭据代理：凭据加密存放在单一文件中，AI 只能请求**动作**，拿不到明文。CLI 是唯一入口——没有 HTTP API、没有 MCP Server、没有 GUI。
 
+**[官网](https://tyr-zhang.github.io/agent-password/) · [Website](https://tyr-zhang.github.io/agent-password/en/)**
+
 ## 为什么做这个
 
 传统密码管理器以“人方便读出密码”为第一目标；本项目恰好相反：AI 可以*使用*凭据完成任务，但无法读取凭据本身。
