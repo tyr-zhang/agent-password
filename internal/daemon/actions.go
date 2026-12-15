@@ -45,8 +45,7 @@ var actionKind = map[string]store.Kind{
 
 // startAction resolves the credential, checks that it fits the action, and runs
 // it. Every action an unlocked vault accepts runs immediately: the only gates
-// left are the unlocked session, the credential kind, and what each executor
-// itself refuses (for example Redis's read-only command allowlist).
+// left are the unlocked session and the credential kind.
 func (d *vaultCtx) startAction(req protocol.Request, action, execAction string) protocol.Response {
 	credID := argString(req.Args, "cred")
 	// Child processes must run where the caller typed the command, not in the

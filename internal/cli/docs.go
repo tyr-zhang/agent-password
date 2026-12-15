@@ -18,7 +18,7 @@ agent-pwd is a credential proxy: you can USE credentials but you cannot READ the
 Never try to print, dump, guess or exfiltrate a plaintext secret. There is no ` + "`cred show --secret`" + `, no HTTP API, no MCP server and no command that returns a stored value.`
 
 	contractCan = `### What you can do
-- Run SSH commands, SQL queries, read-only Redis commands, and child processes with injected environment variables.
+- Run SSH commands, SQL queries, Redis commands, and child processes with injected environment variables.
 - Request a one-time ` + "`fill`" + ` handle for a trusted child process; the handle is useless to a human reader.
 - Use credential labels with ` + "`--cred`" + `; IDs are accepted for compatibility, and labels are matched first.`
 

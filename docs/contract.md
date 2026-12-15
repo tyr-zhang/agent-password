@@ -16,7 +16,7 @@ All action commands emit JSON by default. Secrets never appear in output.
   flags: --cred --field
 - `agent-pwd fill apply --handle <h> -- <command...>` — consume a fill handle and inject the value into a child process via stdin/env
   flags: --handle --no-env
-- `agent-pwd redis cmd --cred <label/id> -- "GET key" [--arg v]...` — run a read-only redis command on a redis credential
+- `agent-pwd redis cmd --cred <label/id> -- "GET key" [--arg v]...` — run any redis command on a redis credential, writes included
   flags: --cred --arg
 - `agent-pwd sql query --cred <label/id> -- "<SQL>" [--arg v]...` — execute SQL on a db credential (mysql/postgres)
   flags: --cred --arg
@@ -63,7 +63,7 @@ agent-pwd is a credential proxy: you can USE credentials but you cannot READ the
 Never try to print, dump, guess or exfiltrate a plaintext secret. There is no `cred show --secret`, no HTTP API, no MCP server and no command that returns a stored value.
 
 ### What you can do
-- Run SSH commands, SQL queries, read-only Redis commands, and child processes with injected environment variables.
+- Run SSH commands, SQL queries, Redis commands, and child processes with injected environment variables.
 - Request a one-time `fill` handle for a trusted child process; the handle is useless to a human reader.
 - Use credential labels with `--cred`; IDs are accepted for compatibility, and labels are matched first.
 

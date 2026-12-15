@@ -13,17 +13,6 @@ import (
 	"github.com/tyr-zhang/agent-password/internal/store"
 )
 
-// redisReadCommands is the allowlist for the `redis` action. The default
-// policy allows that action without a read-only condition precisely because
-// this map rejects everything else — a future write path must come with its
-// own policy rule rather than inherit that allow.
-var redisReadCommands = map[string]bool{
-	"GET": true, "MGET": true, "HGET": true, "HGETALL": true, "HMGET": true,
-	"LRANGE": true, "LLEN": true, "SMEMBERS": true, "SISMEMBER": true,
-	"ZRANGE": true, "ZSCORE": true, "TTL": true, "PTTL": true,
-	"EXISTS": true, "TYPE": true, "INFO": true, "DBSIZE": true,
-}
-
 // runRedisAction is the `redis` action entry point: it checks the credential
 // kind and hands the command to the RESP2 client below.
 func (e *Executor) runRedisAction(ctx context.Context, cred *store.Credential, args map[string]any) (map[string]any, error) {
@@ -37,8 +26,9 @@ func (e *Executor) runRedisAction(ctx context.Context, cred *store.Credential, a
 	return e.runRedis(ctx, cred.Secret, command, stringsArg(args, "args"))
 }
 
-// runRedis talks RESP2 with a small in-tree client and a read-only command
-// allowlist.
+// runRedis talks RESP2 with a small in-tree client. The command runs as
+// typed, writes included: an unlocked vault runs what its operator asks for,
+// like the SQL and SSH actions, and what runs is on the audit trail.
 func (e *Executor) runRedis(ctx context.Context, s store.Secret, query string, binds []string) (map[string]any, error) {
 	if s.Host == "" {
 		return nil, errors.New("executor: redis credential has no host")
@@ -46,10 +36,6 @@ func (e *Executor) runRedis(ctx context.Context, s store.Secret, query string, b
 	argv := append(strings.Fields(query), binds...)
 	if len(argv) == 0 {
 		return nil, errors.New("executor: empty redis command")
-	}
-	cmd := strings.ToUpper(argv[0])
-	if !redisReadCommands[cmd] {
-		return nil, fmt.Errorf("executor: redis command %s is not in the read-only allowlist", cmd)
 	}
 	port := s.Port
 	if port == 0 {

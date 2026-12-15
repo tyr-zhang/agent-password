@@ -57,7 +57,7 @@ agent-pwd redis cmd --cred my-cache -- 'HGETALL user:42'
 agent-pwd redis cmd --cred my-cache -- 'LRANGE queue:jobs' --arg 0 --arg 9
 ```
 
-Redis 是独立的 kind、独立的动作：`sql query` 拒绝 `redis` 凭据，反之亦然。只接受只读命令白名单（`GET`、`MGET`、`HGET`、`HGETALL`、`HMGET`、`LRANGE`、`LLEN`、`SMEMBERS`、`SISMEMBER`、`ZRANGE`、`ZSCORE`、`TTL`、`PTTL`、`EXISTS`、`TYPE`、`INFO`、`DBSIZE`）——像 `SET` 这类写命令由执行器自身直接拒绝。默认端口 `6379`，密码可选。
+Redis 是独立的 kind、独立的动作：`sql query` 拒绝 `redis` 凭据，反之亦然。命令按原样执行，包括写命令，并像所有动作一样写入审计。默认端口 `6379`，密码可选。
 
 需要调用 HTTP API？没有 `api call` 动作了：把 token 存进 `envvar` 凭据，用 `env run` 交给 `curl`（或任何客户端），或者为可信脚本申请一个 `fill` 句柄。
 

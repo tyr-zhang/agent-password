@@ -35,7 +35,7 @@ agent-pwd audit verify               # 校验哈希链
 - **只有 CLI。** Agent 不能直接打开 socket，只能执行命令。动作命令默认输出 JSON（用 `--human` 切换为紧凑文本）；daemon IPC 信封不会暴露给调用方。
 - **Label 是主键。** `cred add <kind> <label>` 遇到已存在的 label 会原地覆盖该凭据：ID 与 `created_at` 保留，`updated_at` 及所有 secret 字段被替换，旧 vault 中重复的 label 会被清理。`--cred`、`cred show` 与 `cred rm` 都接受 label 或 ID。
 - **动作而非值。** 不存在 `cred show --secret`，没有 HTTP API，也没有任何命令返回已存储的值。daemon 会把密钥注入 SSH 连接、SQL 客户端、Redis 连接、子进程和一次性 fill handle。
-- **解锁即放行。** 没有策略引擎，也没有确认环节：vault 一旦解锁，凭据类型支持的动作都会直接执行。仍然会拒绝的只有执行器自身——Redis 只接受只读命令白名单，`cred show` 永远不返回密钥。不用的时候请锁上。
+- **解锁即放行。** 没有策略引擎，也没有确认环节：vault 一旦解锁，凭据类型支持的动作都会直接执行，每个执行器都按请求运行——SQL 写入、Redis 写入、任意 SSH 命令、任意子进程。`cred show` 仍然永远不返回密钥。不用的时候请锁上。
 - **全程审计。** `started` 与 `completed` 结果都会追加到哈希链日志，`audit verify` 可检测篡改、缺口和顺序变化。
 
 数据目录：
@@ -349,7 +349,7 @@ agent-pwd sql query --cred prod-mysql -- 'SELECT id FROM users WHERE team = ? AN
 agent-pwd sql query --cred prod-mysql -- 'UPDATE users SET active = 0 WHERE id = 42'
 ```
 
-只读路径规则：
+查询规则：
 
 - 读和写都按原样执行，不再有读写分类。`DELETE`、`DROP` 在 vault 解锁后会立刻生效，所以请把一个已解锁的 `db` 凭据视为它所连用户的完整权限。
 - MySQL 连接设置了 `multiStatements=false`，因此一次调用仍然只执行一条语句。
@@ -366,7 +366,7 @@ agent-pwd redis cmd --cred cache -- 'GET' --arg 'session:42'
 agent-pwd redis cmd --cred cache -- 'LRANGE queue:jobs' --arg 0 --arg 9
 ```
 
-- 只接受只读命令 `GET`、`MGET`、`HGET`、`HGETALL`、`HMGET`、`LRANGE`、`LLEN`、`SMEMBERS`、`SISMEMBER`、`ZRANGE`、`ZSCORE`、`TTL`、`PTTL`、`EXISTS`、`TYPE`、`INFO`、`DBSIZE`。其他命令——包括 `SET` 和 `DEL`——会被执行器直接拒绝，这也是系统中仅存的写操作防线。
+- 命令按原样执行，包括写命令，与 SQL 和 SSH 动作一致：已解锁的 `redis` 凭据就是它所认证账号的完整权限，请据此对待。执行前后都会写入审计日志。
 - 若凭据中有密码，会自动发送 `AUTH`；密码可选，因为无认证的 Redis 很常见。默认端口 6379。
 - 结果包含 `output` 与 `truncated`；值在输出前会脱敏。
 - 这个动作拒绝 `db` 凭据，`sql query` 也拒绝 `redis` 凭据：两种 kind 不再重叠。
@@ -508,7 +508,7 @@ agent-pwd docs --format json
 - 账户被攻陷、物理接触、胁迫，或人类明确授权接收注入密钥的恶意子进程。
 - 已被允许运行的子进程滥用 `fill` handle。`fill` 是一种能力（capability）：保证的是 `agent-pwd` 自身不打印值，且动作可审计、可吊销（`lock`、`cred rm`）。
 
-现在没有审批环节，也没有策略引擎：vault 一旦解锁，agent 请求什么就执行什么，包括 SQL 写入和任意子进程。剩下的控制手段是：不用时锁上 vault、执行器自身的拒绝（Redis 只读白名单）、没有任何命令返回明文密钥，以及事后的审计链。如果某个动作必须不可能发生，就不要存那条凭据。操作系统账户才是真正的安全下限。疑似漏洞请按 [SECURITY.zh-CN.md](../SECURITY.zh-CN.md) 中的方式私密报告。
+现在没有审批环节，也没有策略引擎：vault 一旦解锁，agent 请求什么就执行什么，包括 SQL 写入、Redis 写入、任意 SSH 命令和任意子进程。剩下的控制手段是：不用时锁上 vault、没有任何命令返回明文密钥，以及事后的审计链。如果某个动作必须不可能发生，就不要存那条凭据。操作系统账户才是真正的安全下限。疑似漏洞请按 [SECURITY.zh-CN.md](../SECURITY.zh-CN.md) 中的方式私密报告。
 
 ## 9. 常用命令速查与链接
 

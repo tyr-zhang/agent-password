@@ -16,7 +16,7 @@
   flags: --cred --field
 - `agent-pwd fill apply --handle <h> -- <command...>` — 消费 fill handle，并通过 stdin/env 将值注入子进程
   flags: --handle --no-env
-- `agent-pwd redis cmd --cred <label/id> -- "GET key" [--arg v]...` — 在 redis 凭据上执行只读 redis 命令
+- `agent-pwd redis cmd --cred <label/id> -- "GET key" [--arg v]...` — 在 redis 凭据上执行任意 redis 命令，包括写命令
   flags: --cred --arg
 - `agent-pwd sql query --cred <label/id> -- "<SQL>" [--arg v]...` — 在 db 凭据上执行 SQL（mysql/postgres）
   flags: --cred --arg
@@ -63,7 +63,7 @@ agent-pwd 是凭据代理：你可以使用（USE）凭据，但不能读取（R
 切勿尝试打印、转存、猜测或外传明文密钥。不存在 `cred show --secret`，没有 HTTP API、MCP 服务，也没有任何命令会返回已存储的值。
 
 ### 你可以做什么
-- 执行 SSH 命令、SQL 查询、只读 Redis 命令，以及注入了环境变量的子进程。
+- 执行 SSH 命令、SQL 查询、Redis 命令，以及注入了环境变量的子进程。
 - 为受信任的子进程申请一次性 `fill` handle；该 handle 对人工读取者毫无用处。
 - `--cred` 使用凭据 label；ID 仅为兼容保留，且 label 优先匹配。
 

@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `cred verify --field` compares any stored fields, not only the login identity: a list, comma-separated or repeated, for `ssh` host, port, server_user, password, key_path and passphrase; for `db` protocol, host, port, server_user, password and database; for `redis` host, port and password; for `envvar` its variable names. The fields are compared together in the order the kind spells them; a private key is refused as not typable, and so is a field nothing is stored for (an unset port counts as nothing). Without `--field` the whole login is still compared. Values that are not secret — the user names, host, port, protocol, database and key path — are shown while typed; every secret value stays hidden. The answer stays one bit per attempt, without saying which value differs.
 
+### Removed
+
+- The read-only command allowlist of `redis cmd`. A command now runs as typed, writes included, like the SQL and SSH actions: an unlocked vault runs what its operator asks for, and what runs is on the audit trail before and after it runs. The lock, the credential kinds, host-key verification for SSH, output redaction and the audit chain are unchanged; if an action must be impossible, do not store the credential.
+
 ### Fixed
 
 - The one-click installers (`install.sh`, `install.ps1`) resolve the newest release by following where the `releases/latest` page points, as `agent-pwd upgrade` does, instead of asking the GitHub API, which answers 403 to anonymous callers long before the download endpoints refuse anyone. CI now installs through both scripts on every push.

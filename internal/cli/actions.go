@@ -38,9 +38,9 @@ func init() {
 	})
 	register(&Command{
 		Name: "redis cmd", Group: "Actions (AI)", Syntax: `agent-pwd redis cmd --cred <label/id> -- "GET key" [--arg v]...`,
-		Summary: "run a read-only redis command on a redis credential",
+		Summary: "run any redis command on a redis credential, writes included",
 		Flags:   []Flag{{Name: "cred", Summary: "redis credential label or id"}, {Name: "arg", Summary: "extra command argument (repeatable)"}},
-		Doc:     []string{"Only the read-only command allowlist is accepted; writes are refused outright."},
+		Doc:     []string{"The command runs as typed, like the SQL and SSH actions; what runs is on the audit trail before and after it runs."},
 		Run: func(c *Context) int {
 			result, e := Call("action.redis", map[string]any{
 				"cred": c.String("cred", ""), "query": c.Arg(0), "args": c.Strings("arg"),

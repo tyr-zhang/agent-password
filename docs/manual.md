@@ -35,7 +35,7 @@ Key concepts:
 - **CLI only.** An agent cannot open a socket directly; it runs commands. Action commands print JSON by default (`--human` for compact text). The daemon IPC envelope is never exposed to callers.
 - **Labels are primary.** `cred add <kind> <label>` with an existing label overwrites that credential: the ID and `created_at` are preserved, `updated_at` and all secret fields are replaced, and older duplicate labels are removed. `--cred`, `cred show`, and `cred rm` accept either the label or the ID.
 - **Actions, not values.** There is no `cred show --secret`, no HTTP API, and no command that returns a stored value. The daemon injects secrets into SSH connections, SQL clients, Redis connections, child processes, and one-shot fill handles.
-- **Unlocked means allowed.** There is no policy engine and no confirmation step: an unlocked vault runs every action its credential kind supports. What still refuses is per executor — Redis accepts only its read-only command allowlist, and `cred show` never returns a secret. Lock the vault when you are not using it.
+- **Unlocked means allowed.** There is no policy engine and no confirmation step: an unlocked vault runs every action its credential kind supports, and every executor runs what is asked — SQL writes, Redis writes, arbitrary SSH commands, arbitrary child processes. `cred show` still never returns a secret. Lock the vault when you are not using it.
 - **Everything is audited.** Started and completed outcomes are appended to a hash-chained log that `audit verify` can check for edits, gaps, and reordering.
 
 Data locations:
@@ -349,7 +349,7 @@ agent-pwd sql query --cred prod-mysql -- 'SELECT id FROM users WHERE team = ? AN
 agent-pwd sql query --cred prod-mysql -- 'UPDATE users SET active = 0 WHERE id = 42'
 ```
 
-Rules for the read path:
+Rules for every query:
 
 - Reads and writes are both executed as given: there is no read/write classification left. A `DELETE` or `DROP` runs as soon as the vault is unlocked, so treat an unlocked `db` credential as full access for whatever user it connects as.
 - MySQL connections set `multiStatements=false`, so one call still runs one statement.
@@ -366,7 +366,7 @@ agent-pwd redis cmd --cred cache -- 'GET' --arg 'session:42'
 agent-pwd redis cmd --cred cache -- 'LRANGE queue:jobs' --arg 0 --arg 9
 ```
 
-- Only the read-only commands `GET`, `MGET`, `HGET`, `HGETALL`, `HMGET`, `LRANGE`, `LLEN`, `SMEMBERS`, `SISMEMBER`, `ZRANGE`, `ZSCORE`, `TTL`, `PTTL`, `EXISTS`, `TYPE`, `INFO`, and `DBSIZE` are accepted. Everything else — including `SET` and `DEL` — is rejected by the executor itself, which is the only write guard left in the system.
+- The command runs as typed, writes included, like the SQL and SSH actions: an unlocked `redis` credential carries the full authority of the account it authenticates as, so treat it accordingly. What runs lands on the audit trail before and after it runs.
 - A stored password is sent as `AUTH` automatically; it is optional, because an unauthenticated Redis is common. The default port is 6379.
 - The result contains `output` and `truncated`; values are redacted before output.
 - A `db` credential is refused by this action, and a `redis` credential is refused by `sql query`: the kinds no longer overlap.
@@ -507,7 +507,7 @@ Explicitly out of scope:
 - Account compromise, physical access, coercion, or a malicious child process that a human deliberately authorized to receive injected secrets.
 - Misuse of a `fill` handle by a child process already allowed to run. `fill` is a capability: the guarantee is that `agent-pwd` itself never prints the value and that the action is auditable and revocable (`lock`, `cred rm`).
 
-There is no approval step and no policy engine: an unlocked vault executes whatever an agent asks for, including SQL writes and arbitrary child processes. The controls that remain are the lock (keep the vault locked when not in use), the per-executor refusals (Redis read-only allowlist), the fact that no command returns a plaintext secret, and the audit trail for after the fact. If you need an action to be impossible, remove or do not store that credential. The operating-system account is the real security floor. Report suspected vulnerabilities privately as described in [SECURITY.md](../SECURITY.md).
+There is no approval step and no policy engine: an unlocked vault executes whatever an agent asks for, including SQL writes, Redis writes, arbitrary SSH commands and arbitrary child processes. The controls that remain are the lock (keep the vault locked when not in use), the fact that no command returns a plaintext secret, and the audit trail for after the fact. If you need an action to be impossible, remove or do not store that credential. The operating-system account is the real security floor. Report suspected vulnerabilities privately as described in [SECURITY.md](../SECURITY.md).
 
 ## 9. Quick command reference and links
 

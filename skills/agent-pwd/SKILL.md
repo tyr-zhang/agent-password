@@ -52,7 +52,7 @@ One action per credential kind — pick the one that matches the task:
 agent-pwd ssh exec --cred prod-db -- 'uptime'          # run a command on a remote server
 agent-pwd sql query --cred prod-mysql -- 'SELECT id FROM users WHERE id = ?' --arg 42
                                                        # read or write MySQL/Postgres; writes run immediately
-agent-pwd redis cmd --cred cache -- 'GET session:42'   # read-only Redis command (allowlist)
+agent-pwd redis cmd --cred cache -- 'GET session:42'   # any Redis command, writes included
 agent-pwd env run --cred deploy-token -- ./deploy.sh   # inject all of the credential's env vars into a child process
 ```
 

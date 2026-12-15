@@ -57,7 +57,7 @@ agent-pwd redis cmd --cred my-cache -- 'HGETALL user:42'
 agent-pwd redis cmd --cred my-cache -- 'LRANGE queue:jobs' --arg 0 --arg 9
 ```
 
-Redis is its own kind and its own action: `sql query` refuses a `redis` credential and vice versa. Only the read-only allowlist is accepted (`GET`, `MGET`, `HGET`, `HGETALL`, `HMGET`, `LRANGE`, `LLEN`, `SMEMBERS`, `SISMEMBER`, `ZRANGE`, `ZSCORE`, `TTL`, `PTTL`, `EXISTS`, `TYPE`, `INFO`, `DBSIZE`) — a write such as `SET` is refused by the executor itself. The default port is `6379` and the password is optional.
+Redis is its own kind and its own action: `sql query` refuses a `redis` credential and vice versa. The command runs as typed, writes included, and is audited like every other action. The default port is `6379` and the password is optional.
 
 Need to call an HTTP API? There is no `api call` action: store the token in an `envvar` credential and hand it to `curl` (or any client) with `env run`, or issue a `fill` handle for a trusted script.
 

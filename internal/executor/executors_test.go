@@ -258,25 +258,30 @@ func TestFillHandleOneShotAndRetiredFields(t *testing.T) {
 	}
 }
 
-func TestRedisReadOnlyAdapter(t *testing.T) {
+func TestRedisRunsWhatIsAsked(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer ln.Close()
+	// One connection per command, as the executor dials a fresh one: the
+	// read is answered with a value, the write — which a read-only executor
+	// would have refused before connecting at all — with +OK.
 	go func() {
-		conn, err := ln.Accept()
-		if err != nil {
-			return
-		}
-		defer conn.Close()
-		r := bufio.NewReader(conn)
-		for i := 0; i < 5; i++ { // "*2", "$3", "GET", "$3", "key"
-			if _, err := r.ReadString('\n'); err != nil {
+		for i, reply := range []string{"$5\r\nhello\r\n", "+OK\r\n"} {
+			conn, err := ln.Accept()
+			if err != nil {
 				return
 			}
+			fmt.Fprint(conn, reply)
+			r := bufio.NewReader(conn)
+			for j := 0; j < 5+i*2; j++ { // 5 lines for GET, 7 for "SET key v"
+				if _, err := r.ReadString('\n'); err != nil {
+					break
+				}
+			}
+			conn.Close()
 		}
-		fmt.Fprint(conn, "$5\r\nhello\r\n")
 	}()
 	host, portText, _ := net.SplitHostPort(ln.Addr().String())
 	port, _ := strconv.Atoi(portText)
@@ -290,8 +295,12 @@ func TestRedisReadOnlyAdapter(t *testing.T) {
 	if !strings.Contains(res["output"].(string), "hello") {
 		t.Fatalf("redis output: %+v", res)
 	}
-	if _, err := testExec().Run(context.Background(), cred, "redis", map[string]any{"query": "SET key v"}, "", ""); err == nil {
-		t.Fatal("write command was not blocked")
+	res, err = testExec().Run(context.Background(), cred, "redis", map[string]any{"query": "SET key v"}, "", "")
+	if err != nil {
+		t.Fatalf("a write command was refused: %v", err)
+	}
+	if !strings.Contains(res["output"].(string), "OK") {
+		t.Fatalf("redis write output: %+v", res)
 	}
 	// The two actions no longer accept each other's credential kind.
 	if _, err := testExec().Run(context.Background(), cred, "sql", map[string]any{"query": "GET key"}, "", ""); err == nil {
