@@ -15,7 +15,23 @@ $Repo = 'tyr-zhang/agent-password'
 $Version = $env:AGENT_PWD_VERSION
 if (-not $Version) {
     Write-Host '==> resolving the latest release'
-    $Version = (Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest").tag_name
+    # Follow where the releases page points, as `agent-pwd upgrade` does. The
+    # API is not asked: its allowance for anonymous callers is small, and it
+    # answers 403 long before the download endpoints refuse anyone.
+    $tag = $null
+    try {
+        $req = [System.Net.HttpWebRequest]::Create("https://github.com/$Repo/releases/latest")
+        $req.AllowAutoRedirect = $false
+        $req.Method = 'HEAD'
+        $resp = $req.GetResponse()
+        $location = $resp.Headers['Location']
+        $resp.Close()
+        if ($location -match '/tag/([^/]+)$') { $tag = $Matches[1] }
+    } catch {}
+    if (-not $tag) {
+        throw 'could not resolve the latest release (no release published yet, or GitHub unreachable); set AGENT_PWD_VERSION'
+    }
+    $Version = $tag
 }
 if ($Version -notlike 'v*') { $Version = "v$Version" }
 

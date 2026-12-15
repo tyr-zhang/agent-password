@@ -55,9 +55,12 @@ esac
 
 if [ -z "$VERSION" ]; then
   say "resolving the latest release"
-  VERSION="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" \
-    | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
-    | head -n 1)" || true
+  # Follow where the releases page points, as `agent-pwd upgrade` does. The
+  # API is not asked: its allowance for anonymous callers is small, and it
+  # answers 403 long before the download endpoints refuse anyone.
+  VERSION="$(curl -fsSIL -o /dev/null -w '%{url_effective}' \
+    "https://github.com/$REPO/releases/latest" 2>/dev/null \
+    | sed -n 's|.*/tag/||p' | tail -n 1)" || true
   [ -n "$VERSION" ] || fail "could not resolve the latest release (no release published yet, or GitHub unreachable); set AGENT_PWD_VERSION"
 fi
 case "$VERSION" in v*) ;; *) VERSION="v$VERSION" ;; esac

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- The one-click installers (`install.sh`, `install.ps1`) resolve the newest release by following where the `releases/latest` page points, as `agent-pwd upgrade` does, instead of asking the GitHub API, which answers 403 to anonymous callers long before the download endpoints refuse anyone. CI now installs through both scripts on every push.
+
 ## [1.1.0] - 2026-12-15
 
 ### Added

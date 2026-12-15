@@ -46,6 +46,39 @@ jobs:
       - name: Docs stay in sync
         run: make docs-check
 
+  install-sh:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: One-click install (install.sh)
+        env:
+          AGENT_PWD_INSTALL_DIR: ${{ runner.temp }}/agent-pwd-install
+        shell: bash
+        run: |
+          bash install.sh
+          "$AGENT_PWD_INSTALL_DIR/agent-pwd" version
+          "$AGENT_PWD_INSTALL_DIR/agent-pwd" version | grep -q '"version": "v' \
+            || { echo 'installed binary reports no version'; exit 1; }
+
+  install-ps1:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: One-click install (install.ps1)
+        env:
+          AGENT_PWD_INSTALL_DIR: ${{ runner.temp }}\agent-pwd-install
+        shell: pwsh
+        run: |
+          ./install.ps1
+          $exe = Join-Path $env:AGENT_PWD_INSTALL_DIR 'agent-pwd.exe'
+          if ((& $exe version | Out-String) -notmatch '"version": "v') {
+            throw 'installed binary reports no version'
+          }
+
   links:
     runs-on: ubuntu-latest
     steps:
