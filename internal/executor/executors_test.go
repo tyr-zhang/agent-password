@@ -23,7 +23,7 @@ func TestEnvRunInjectsAndRedacts(t *testing.T) {
 	const canary = "canary-env-12345678"
 	cred := &store.Credential{Kind: store.KindEnvVar, Secret: store.Secret{Key: "SECRET_KEY", Value: canary}}
 	res, err := testExec(canary).Run(context.Background(), cred, "env", map[string]any{
-		"argv": anyArgs(shell("echo VALUE=$SECRET_KEY")),
+		"argv": anyArgs(helper("printenv", "VALUE", "SECRET_KEY")),
 	}, "", "")
 	if err != nil {
 		t.Fatal(err)
@@ -41,7 +41,7 @@ func TestEnvRunInjectsEveryVariable(t *testing.T) {
 		Vars: map[string]string{"FIRST_TOKEN": first, "SECOND_TOKEN": second},
 	}}
 	res, err := testExec().Run(context.Background(), cred, "env", map[string]any{
-		"argv": anyArgs(shell("echo lengths=${#FIRST_TOKEN}:${#SECOND_TOKEN} values=$FIRST_TOKEN,$SECOND_TOKEN")),
+		"argv": anyArgs(helper("lens", "FIRST_TOKEN", "SECOND_TOKEN")),
 	}, "", "")
 	if err != nil {
 		t.Fatal(err)
@@ -110,8 +110,7 @@ func TestFillCarriesSeveralFields(t *testing.T) {
 
 	res, err := e.Run(context.Background(), cred, "fill.apply", map[string]any{
 		"handle": handle,
-		"argv": anyArgs(shell(`printf 'u=%s p=%s bare=%s\n' "${#AGENT_PWD_FILL_USERNAME}" ` +
-			`"${#AGENT_PWD_FILL_PASSWORD}" "${AGENT_PWD_FILL:-unset}"; read -r line; printf 'stdin=%s\n' "$line"`)),
+		"argv":   anyArgs(helper("fill")),
 	}, "sess", "client")
 	if err != nil {
 		t.Fatal(err)
@@ -148,7 +147,7 @@ func TestFillNoEnvUsesStdinOnly(t *testing.T) {
 	}
 	res, err := e.Run(context.Background(), cred, "fill.apply", map[string]any{
 		"handle": handle, "no_env": true,
-		"argv": anyArgs(shell(`printf 'env=%s\n' "$(env | grep -c AGENT_PWD_FILL)"; read -r line; printf 'stdin_len=%s\n' "${#line}"`)),
+		"argv": anyArgs(helper("fill-noenv")),
 	}, "sess", "client")
 	if err != nil {
 		t.Fatal(err)
@@ -197,7 +196,7 @@ func TestChildRunsInCallerDirectory(t *testing.T) {
 	e := testExec()
 
 	res, err := e.Run(context.Background(), cred, "env", map[string]any{
-		"argv": anyArgs(shell("pwd")), "cwd": dir,
+		"argv": anyArgs(helper("pwd")), "cwd": dir,
 	}, "", "")
 	if err != nil {
 		t.Fatal(err)
@@ -212,7 +211,7 @@ func TestChildRunsInCallerDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	res, err = e.Run(context.Background(), cred, "fill.apply", map[string]any{
-		"handle": handle, "argv": anyArgs(shell("pwd")), "cwd": dir,
+		"handle": handle, "argv": anyArgs(helper("pwd")), "cwd": dir,
 	}, "sess", "client")
 	if err != nil {
 		t.Fatal(err)
@@ -223,7 +222,7 @@ func TestChildRunsInCallerDirectory(t *testing.T) {
 
 	// An unusable directory is ignored instead of failing the action.
 	if _, err := e.Run(context.Background(), cred, "env", map[string]any{
-		"argv": anyArgs(shell("true")), "cwd": filepath.Join(dir, "missing"),
+		"argv": anyArgs(helper("exit0")), "cwd": filepath.Join(dir, "missing"),
 	}, "", ""); err != nil {
 		t.Fatalf("a missing cwd should not fail the action: %v", err)
 	}
@@ -238,7 +237,7 @@ func TestFillHandleOneShotAndRetiredFields(t *testing.T) {
 		t.Fatalf("issue: %v", err)
 	}
 	res, err := e.Run(context.Background(), cred, "fill.apply", map[string]any{
-		"handle": handle, "argv": anyArgs(shell("printf %s \"$AGENT_PWD_FILL\"")),
+		"handle": handle, "argv": anyArgs(helper("echo", "AGENT_PWD_FILL")),
 	}, "sess", "client")
 	if err != nil {
 		t.Fatal(err)

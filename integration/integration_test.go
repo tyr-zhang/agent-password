@@ -98,7 +98,7 @@ func TestFullCLIAndDaemonFlow(t *testing.T) {
 		t.Fatalf("cred show leaked a secret: %s", shownJSON)
 	}
 
-	envArgs := append([]string{"env", "run", "--cred", id, "--"}, shell("echo V=$TOKEN")...)
+	envArgs := append([]string{"env", "run", "--cred", id, "--"}, helper("printenv", "V", "TOKEN")...)
 	res := mustRun(t, envArgs...)
 	if strings.Contains(mustJSON(res), canary) || !strings.Contains(mustJSON(res), "[REDACTED]") {
 		t.Fatalf("env output leaked canary: %v", res)
@@ -106,7 +106,7 @@ func TestFullCLIAndDaemonFlow(t *testing.T) {
 
 	// Writes and other side-effecting actions no longer wait for approval:
 	// an unlocked vault runs them immediately.
-	writeArgs := append([]string{"env", "run", "--cred", id, "--"}, shell("true")...)
+	writeArgs := append([]string{"env", "run", "--cred", id, "--"}, helper("exit0")...)
 	if code, out := run(writeArgs...); code != 0 {
 		t.Fatalf("action should run without approval: exit %d: %s", code, out)
 	}
@@ -410,7 +410,7 @@ func TestTwoVaultsThroughCLI(t *testing.T) {
 		{"beta", betaCanary, alphaCanary},
 	} {
 		args := append([]string{"env", "run", "--vault", tc.vault, "--cred", "shared-label", "--"},
-			shell("echo LEN=${#TOKEN}")...)
+			helper("length", "TOKEN")...)
 		res := mustRun(t, args...)
 		out := mustJSON(res)
 		if !strings.Contains(out, "LEN="+strconv.Itoa(len(tc.canary))) {

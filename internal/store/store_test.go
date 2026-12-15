@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -83,8 +84,13 @@ func TestWrongPasswordDoesNotDecrypt(t *testing.T) {
 		t.Fatal("wrong password accepted")
 	}
 	st, err := os.Stat(path)
-	if err != nil || st.Mode().Perm() != 0600 {
+	if err != nil {
 		t.Fatalf("vault permissions: %v %v", st, err)
+	}
+	// Windows carries the vault's privacy in its directory's ACL, not in
+	// mode bits: a file created 0600 reports 0666 there.
+	if runtime.GOOS != "windows" && st.Mode().Perm() != 0600 {
+		t.Fatalf("vault permissions: %v", st.Mode())
 	}
 }
 
