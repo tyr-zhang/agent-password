@@ -5,3 +5,6 @@
 
 # IDE
 .idea/
+
+# Ralph loop session state
+.claude/ralph-loop.local.md
