@@ -35,7 +35,11 @@ func TestCredRenameMovesOnlyTheLabel(t *testing.T) {
 	}
 	created := was.Credentials[0]
 
+	// Windows advances its wall clock in coarse ticks (about 15 ms), so a
+	// wait crosses one before the rename: only then can a fresh updated_at
+	// be told from the moment the rename started.
 	before := time.Now()
+	time.Sleep(25 * time.Millisecond)
 	// By ID, so the label is not what found it.
 	resp := rename(d, "", created.ID, "ci")
 	if !resp.OK {

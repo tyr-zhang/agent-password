@@ -32,8 +32,13 @@ func TestLocateResolvesToTheRealFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if located.Path != real || located.Dir != filepath.Dir(real) || located.Mode != 0o755 {
+	if located.Path != real || located.Dir != filepath.Dir(real) {
 		t.Errorf("located %+v, want the real file %s", located, real)
+	}
+	if runtime.GOOS != "windows" && located.Mode != 0o755 {
+		// On Windows no mode bit distinguishes a runnable file, so there is
+		// nothing the real file's mode should read as.
+		t.Errorf("located mode %v, want what will replace the target", located.Mode)
 	}
 	if located.Name() != "agent-pwd"+exeSuffix {
 		t.Errorf("the archive is expected to hold %q", located.Name())
@@ -85,12 +90,19 @@ func TestWritable(t *testing.T) {
 
 func TestStageAndSwap(t *testing.T) {
 	target := installed(t, "the previous build")
-	// What a daemon still running the old file holds: its open copy.
-	running, err := os.Open(target.Path)
-	if err != nil {
-		t.Fatal(err)
+	// What a daemon still running the old file holds: its open copy. On
+	// Windows a plain handle refuses the rename outright (a running image is
+	// held by the loader, not by a file handle), so there the daemon's copy
+	// is left to what the swap keeps of it.
+	var running *os.File
+	if runtime.GOOS != "windows" {
+		f, err := os.Open(target.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		running = f
 	}
-	defer running.Close()
 
 	staged, err := target.Stage(of("the new build"))
 	if err != nil {
@@ -99,8 +111,11 @@ func TestStageAndSwap(t *testing.T) {
 	if filepath.Dir(staged) != target.Dir {
 		t.Errorf("staged in %s, not next to the target", filepath.Dir(staged))
 	}
-	if st, _ := os.Stat(staged); st.Mode()&0o111 == 0 {
-		t.Errorf("the staged file is not executable: %v", st.Mode())
+	if runtime.GOOS != "windows" {
+		// On Windows no mode bit distinguishes a runnable file.
+		if st, _ := os.Stat(staged); st.Mode()&0o111 == 0 {
+			t.Errorf("the staged file is not executable: %v", st.Mode())
+		}
 	}
 	if err := target.Swap(staged); err != nil {
 		t.Fatalf("swap: %v", err)
@@ -114,11 +129,13 @@ func TestStageAndSwap(t *testing.T) {
 	}
 	// The daemon running the old file is not touched: read through the
 	// handle it opened before the swap, not through the path.
-	if _, err := running.Seek(0, io.SeekStart); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := io.ReadAll(running); string(got) != "the previous build" {
-		t.Errorf("the running file was changed under the daemon: %q", got)
+	if running != nil {
+		if _, err := running.Seek(0, io.SeekStart); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := io.ReadAll(running); string(got) != "the previous build" {
+			t.Errorf("the running file was changed under the daemon: %q", got)
+		}
 	}
 	// The staging file is gone, having been renamed into place.
 	if _, err := os.Stat(staged); !errors.Is(err, os.ErrNotExist) {
