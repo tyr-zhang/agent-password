@@ -24,13 +24,13 @@ Traditional password managers optimize for humans reading secrets. This project 
 One-liner (macOS / Linux):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/tyr-zhang/agent-password/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/tyr-zhang/agent-password/main/scripts/install.sh | bash
 ```
 
 Windows (PowerShell):
 
 ```powershell
-irm https://raw.githubusercontent.com/tyr-zhang/agent-password/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/tyr-zhang/agent-password/main/scripts/install.ps1 | iex
 ```
 
 Both resolve the latest GitHub release, verify the download against the release's `checksums.txt`, and install per-user: `~/.local/bin` on macOS/Linux, `%LOCALAPPDATA%\Programs\agent-pwd` on Windows (user PATH is updated). Pin a version with `--version v1.1.0` (PowerShell: `$env:AGENT_PWD_VERSION = 'v1.1.0'`).

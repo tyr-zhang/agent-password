@@ -24,13 +24,13 @@
 一行命令（macOS / Linux）：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/tyr-zhang/agent-password/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/tyr-zhang/agent-password/main/scripts/install.sh | bash
 ```
 
 Windows（PowerShell）：
 
 ```powershell
-irm https://raw.githubusercontent.com/tyr-zhang/agent-password/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/tyr-zhang/agent-password/main/scripts/install.ps1 | iex
 ```
 
 两个脚本都会解析最新 GitHub release，用 release 自带的 `checksums.txt` 校验下载内容，并安装到用户目录：macOS/Linux 为 `~/.local/bin`，Windows 为 `%LOCALAPPDATA%\Programs\agent-pwd`（自动更新用户 PATH）。固定版本用 `--version v1.1.0`（PowerShell：`$env:AGENT_PWD_VERSION = 'v1.1.0'`）。

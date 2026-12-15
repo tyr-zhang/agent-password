@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # agent-pwd installer for macOS and Linux.
 #
-#   curl -fsSL https://raw.githubusercontent.com/tyr-zhang/agent-password/main/install.sh | bash
-#   curl -fsSL https://raw.githubusercontent.com/tyr-zhang/agent-password/main/install.sh | bash -s -- --version v1.1.0
+#   curl -fsSL https://raw.githubusercontent.com/tyr-zhang/agent-password/main/scripts/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/tyr-zhang/agent-password/main/scripts/install.sh | bash -s -- --version v1.1.0
 #
 # Environment overrides:
 #   AGENT_PWD_VERSION       pin a release tag (e.g. v1.1.0)

@@ -15,10 +15,10 @@ description: 通过 agent-pwd CLI 使用已存储的凭据执行动作（SSH、S
 
 ```bash
 # macOS / Linux -> ~/.local/bin
-curl -fsSL https://raw.githubusercontent.com/tyr-zhang/agent-password/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/tyr-zhang/agent-password/main/scripts/install.sh | bash
 
 # Windows PowerShell -> %LOCALAPPDATA%\Programs\agent-pwd（自动更新用户 PATH）
-irm https://raw.githubusercontent.com/tyr-zhang/agent-password/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/tyr-zhang/agent-password/main/scripts/install.ps1 | iex
 ```
 
 固定版本用 `--version v1.0.0`（PowerShell：`$env:AGENT_PWD_VERSION = 'v1.0.0'`）。装完后 vault 的初始化仍需人类完成：`init` 和 `unlock`（见规则 3）。

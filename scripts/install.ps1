@@ -1,6 +1,6 @@
 # agent-pwd installer for Windows (amd64).
 #
-#   irm https://raw.githubusercontent.com/tyr-zhang/agent-password/main/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/tyr-zhang/agent-password/main/scripts/install.ps1 | iex
 #
 # Environment overrides:
 #   $env:AGENT_PWD_VERSION       pin a release tag (e.g. v1.1.0)

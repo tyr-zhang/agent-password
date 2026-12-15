@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `cred verify --field` compares any stored fields, not only the login identity: a list, comma-separated or repeated, for `ssh` host, port, server_user, password, key_path and passphrase; for `db` protocol, host, port, server_user, password and database; for `redis` host, port and password; for `envvar` its variable names. The fields are compared together in the order the kind spells them; a private key is refused as not typable, and so is a field nothing is stored for (an unset port counts as nothing). Without `--field` the whole login is still compared. Values that are not secret — the user names, host, port, protocol, database and key path — are shown while typed; every secret value stays hidden. The answer stays one bit per attempt, without saying which value differs.
 
+### Changed
+
+- The one-click installers moved to `scripts/`, so the install commands become `curl -fsSL https://raw.githubusercontent.com/tyr-zhang/agent-password/main/scripts/install.sh | bash` and `irm https://raw.githubusercontent.com/tyr-zhang/agent-password/main/scripts/install.ps1 | iex`. The old root paths no longer resolve — raw.githubusercontent.com does not redirect — so update any notes that carry them.
+
 ### Removed
 
 - The read-only command allowlist of `redis cmd`. A command now runs as typed, writes included, like the SQL and SSH actions: an unlocked vault runs what its operator asks for, and what runs is on the audit trail before and after it runs. The lock, the credential kinds, host-key verification for SSH, output redaction and the audit chain are unchanged; if an action must be impossible, do not store the credential.

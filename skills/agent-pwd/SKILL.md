@@ -15,10 +15,10 @@ A missing binary is the only case where you install. Run the one-liner for the u
 
 ```bash
 # macOS / Linux -> ~/.local/bin
-curl -fsSL https://raw.githubusercontent.com/tyr-zhang/agent-password/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/tyr-zhang/agent-password/main/scripts/install.sh | bash
 
 # Windows PowerShell -> %LOCALAPPDATA%\Programs\agent-pwd (user PATH updated)
-irm https://raw.githubusercontent.com/tyr-zhang/agent-password/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/tyr-zhang/agent-password/main/scripts/install.ps1 | iex
 ```
 
 Pin a version with `--version v1.0.0` (PowerShell: `$env:AGENT_PWD_VERSION = 'v1.0.0'`). After installing, the vault setup still needs the human: `init` and `unlock` (rule 3).

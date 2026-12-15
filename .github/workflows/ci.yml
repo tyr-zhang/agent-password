@@ -59,7 +59,7 @@ jobs:
           AGENT_PWD_INSTALL_DIR: ${{ runner.temp }}/agent-pwd-install
         shell: bash
         run: |
-          bash install.sh
+          bash scripts/install.sh
           "$AGENT_PWD_INSTALL_DIR/agent-pwd" version
           "$AGENT_PWD_INSTALL_DIR/agent-pwd" version | grep -q '"version": "v' \
             || { echo 'installed binary reports no version'; exit 1; }
@@ -73,7 +73,7 @@ jobs:
           AGENT_PWD_INSTALL_DIR: ${{ runner.temp }}\agent-pwd-install
         shell: pwsh
         run: |
-          ./install.ps1
+          ./scripts/install.ps1
           $exe = Join-Path $env:AGENT_PWD_INSTALL_DIR 'agent-pwd.exe'
           if ((& $exe version | Out-String) -notmatch '"version": "v') {
             throw 'installed binary reports no version'
