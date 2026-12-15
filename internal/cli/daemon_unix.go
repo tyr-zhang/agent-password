@@ -13,11 +13,11 @@ import (
 	"github.com/tyr-zhang/agent-password/internal/platform"
 )
 
-func detachDaemon() error {
-	exe, err := os.Executable()
-	if err != nil {
-		return err
-	}
+// detachDaemon starts a daemon that outlives this process, from the
+// binary at exe. An upgrade passes the path it resolved before replacing
+// the file: on Linux, os.Executable() would name the previous one after
+// the swap.
+func detachDaemon(exe string) error {
 	dir, err := platform.DataDir()
 	if err != nil {
 		return err

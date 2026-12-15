@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/tyr-zhang/agent-password/internal/audit"
@@ -107,6 +108,9 @@ type Daemon struct {
 	ctx       context.Context
 	cancel    context.CancelFunc
 	stopOnce  sync.Once
+	// stopRequested is set by `daemon.stop`. The daemon stops once the reply
+	// to that request has gone out (see answer), not while it is written.
+	stopRequested atomic.Bool
 }
 
 func New(cfg Config) (*Daemon, error) {
@@ -270,8 +274,17 @@ func (d *Daemon) handleConn(conn net.Conn) {
 	}
 	req.Client.Name = sanitize(req.Client.Name, 160)
 	req.Client.CWD = sanitize(req.Client.CWD, 260)
-	resp := d.dispatch(req)
-	d.write(conn, resp)
+	d.answer(conn, req)
+}
+
+// answer writes the daemon's reply to a request and, when the request asked
+// the daemon to stop, stops it afterwards: stopping closes the listener and
+// locks every vault, which would cut the reply off if it ran first.
+func (d *Daemon) answer(conn net.Conn, req protocol.Request) {
+	d.write(conn, d.dispatch(req))
+	if d.stopRequested.Load() {
+		d.Stop()
+	}
 }
 
 func (d *Daemon) write(conn net.Conn, resp protocol.Response) {
@@ -296,6 +309,13 @@ func sanitize(s string, limit int) string {
 }
 
 func (d *Daemon) dispatch(req protocol.Request) protocol.Response {
+	// `daemon.stop` is answered before any vault is resolved and whatever
+	// their state, so that an upgrade can stop a daemon that holds only
+	// locked vaults. Only a same-user process can reach the socket at all.
+	if req.Op == "daemon.stop" {
+		d.stopRequested.Store(true)
+		return protocol.OK(map[string]any{"status": "stopping", "version": Version})
+	}
 	// vault.list spans every vault, so it is answered before one is resolved.
 	if req.Op == "vault.list" {
 		return d.listVaults()

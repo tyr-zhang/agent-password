@@ -60,11 +60,36 @@ func (linuxPlatform) ServiceStatus() (string, error) {
 	if _, err := exec.LookPath("systemctl"); err != nil {
 		return "systemd not available; start the daemon manually", nil
 	}
-	out, err := exec.Command("systemctl", "--user", "is-active", "agent-pwd").CombinedOutput()
+	out, err := callService("systemctl", "--user", "is-active", serviceUnit)
 	if err != nil {
 		return "inactive", nil
 	}
 	return string(out), nil
+}
+
+const serviceUnit = "agent-pwd"
+
+func systemdUnitPath() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".config", "systemd", "user", serviceUnit+".service"), nil
+}
+
+// RestartService restarts the daemon under systemd. The unit only restarts a
+// daemon that fails, so one that stopped for an upgrade, cleanly, would never
+// come back by itself. Whether a unit is installed is read from its file:
+// `is-active` says whether the daemon runs, which is no answer here.
+func (linuxPlatform) RestartService() error {
+	unit, err := systemdUnitPath()
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(unit); err != nil {
+		return ErrNoService
+	}
+	return runService("systemctl", "--user", "restart", serviceUnit)
 }
 
 func (linuxPlatform) InstallService(execPath string) error {
@@ -90,19 +115,19 @@ WantedBy=default.target
 	if _, err := exec.LookPath("systemctl"); err != nil {
 		return fmt.Errorf("platform: systemd not found; unit written, start with: %s daemon", execPath)
 	}
-	if err := exec.Command("systemctl", "--user", "daemon-reload").Run(); err != nil {
+	if err := runService("systemctl", "--user", "daemon-reload"); err != nil {
 		return err
 	}
-	return exec.Command("systemctl", "--user", "enable", "--now", "agent-pwd").Run()
+	return runService("systemctl", "--user", "enable", "--now", serviceUnit)
 }
 
 func (linuxPlatform) UninstallService() error {
-	home, err := os.UserHomeDir()
+	if _, err := exec.LookPath("systemctl"); err == nil {
+		_ = runService("systemctl", "--user", "disable", "--now", serviceUnit)
+	}
+	unit, err := systemdUnitPath()
 	if err != nil {
 		return err
 	}
-	if _, err := exec.LookPath("systemctl"); err == nil {
-		_ = exec.Command("systemctl", "--user", "disable", "--now", "agent-pwd").Run()
-	}
-	return os.Remove(filepath.Join(home, ".config", "systemd", "user", "agent-pwd.service"))
+	return os.Remove(unit)
 }

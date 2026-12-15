@@ -165,6 +165,21 @@ func init() {
 			}
 			return emit(c, map[string]any{"status": strings.TrimSpace(s)}, nil)
 		}})
+	register(&Command{
+		Name: "upgrade", Group: "Management (human)",
+		Syntax:  "agent-pwd upgrade [--check] [--version <tag>]",
+		Summary: "replace the installed binary with a newer release and restart the daemon",
+		Flags: []Flag{
+			{Name: "check", Bool: true, Summary: "report the latest release without installing anything"},
+			{Name: "version", Summary: "release tag to install; needed to replace a development build"},
+		},
+		Doc: []string{
+			"Downloads come from this project's GitHub releases and are checked against the release's checksums.txt, which is unsigned.",
+			`A development build (version "dev") is left alone unless --version names the release to install.`,
+			"The previous binary is kept as agent-pwd.prev. A running daemon is restarted, which locks every vault: run agent-pwd unlock afterwards.",
+		},
+		Run: cmdUpgrade,
+	})
 	register(&Command{Name: "daemon", Group: "Internal", Syntax: "agent-pwd daemon [--foreground]",
 		Hidden: true, Summary: "run the resident daemon (never started implicitly)",
 		Flags: []Flag{{Name: "foreground", Bool: true, Summary: "stay attached to the terminal"}},
@@ -183,7 +198,11 @@ func init() {
 				}
 				return 0
 			}
-			if err := detachDaemon(); err != nil {
+			exe, err := os.Executable()
+			if err != nil {
+				return c.Fail(1, err.Error())
+			}
+			if err := detachDaemon(exe); err != nil {
 				return c.Fail(1, err.Error())
 			}
 			return 0

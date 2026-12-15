@@ -73,4 +73,3 @@ func platformDescribe(s string) string {
 	}
 	return string(out)
 }
-

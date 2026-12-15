@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `agent-pwd upgrade [--check] [--version <tag>]`: replaces the installed binary with a release from this project's GitHub releases and brings a running daemon onto it. Downloads are verified against the release's `checksums.txt` before anything on disk changes, the new binary is run once to confirm its version before it is swapped in, and the previous binary is kept as `agent-pwd.prev`. A running daemon is asked to stop through a new `daemon.stop` operation — answered whatever the vaults' state, stopping it locks every vault — and is brought back through its autostart service or started again from the new binary. A development build is never replaced without `--version <tag>`, and an explicitly named older release is warned about, as either may be unable to read the current vault. `--check` reports the newest release without installing anything.
+
 ## [1.0.0] - 2026-12-15
 
 First public release.
