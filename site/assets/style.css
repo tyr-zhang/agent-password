@@ -193,7 +193,15 @@ h2 .anchor { color: var(--line); margin-right: 10px; font-family: var(--mono); }
 }
 
 /* 步骤列表 */
-.steps { counter-reset: step; margin-top: 28px; display: grid; gap: 12px; }
+.steps {
+  counter-reset: step;
+  margin-top: 28px;
+  display: grid;
+  gap: 12px;
+  /* minmax(0,1fr): a plain 1fr track still sizes to an item's longest
+     unbreakable word, which pushed the page wider than a phone. */
+  grid-template-columns: minmax(0, 1fr);
+}
 .step {
   counter-increment: step;
   background: var(--card);
@@ -201,6 +209,7 @@ h2 .anchor { color: var(--line); margin-right: 10px; font-family: var(--mono); }
   border-radius: 12px;
   padding: 18px 20px 18px 58px;
   position: relative;
+  overflow-wrap: break-word;
 }
 .step::before {
   content: counter(step);
