@@ -66,7 +66,7 @@ irm https://raw.githubusercontent.com/tyr-zhang/agent-password/main/scripts/inst
     </div>
     <div class="card">
       <h3>动作执行</h3>
-      <p><code>ssh exec</code> 强制主机密钥校验;<code>sql query</code> 参数绑定;<code>redis cmd</code> 命令按原样执行,读写皆可,全程审计<span class="tag">v1.2.0+</span>;<code>env run</code> 把变量注入子进程。输出一律脱敏并截断。</p>
+      <p><code>ssh exec</code> 强制主机密钥校验;<code>sql query</code> 参数绑定;<code>redis cmd</code> 命令按原样执行,读写皆可,全程审计;<code>env run</code> 把变量注入子进程。输出一律脱敏并截断。</p>
     </div>
     <div class="card">
       <h3>fill 一次性句柄</h3>
@@ -74,7 +74,7 @@ irm https://raw.githubusercontent.com/tyr-zhang/agent-password/main/scripts/inst
     </div>
     <div class="card">
       <h3>cred verify</h3>
-      <p>你在终端里输入,daemon 只回答"匹配 / 不匹配",不说差在哪个值。仅限终端,逐次退避,第 5 次失配停止 daemon。可比对任意已存字段<span class="tag">v1.2.0+</span>。</p>
+      <p>你在终端里输入,daemon 只回答"匹配 / 不匹配",不说差在哪个值。仅限终端,逐次退避,第 5 次失配停止 daemon。可比对任意已存字段。</p>
     </div>
     <div class="card">
       <h3>多 vault</h3>
@@ -103,7 +103,7 @@ irm https://raw.githubusercontent.com/tyr-zhang/agent-password/main/scripts/inst
   <div class="steps">
     <div class="step">
       <h3>一键安装(推荐)</h3>
-      <p>下载、校验、安装、提示 PATH,一步完成。固定版本:<code>bash -s -- --version v1.1.0</code>(PowerShell:<code>$env:AGENT_PWD_VERSION = 'v1.1.0'</code>)。</p>
+      <p>下载、校验、安装、提示 PATH,一步完成。固定版本:<code>bash -s -- --version v1.2.0</code>(PowerShell:<code>$env:AGENT_PWD_VERSION = 'v1.2.0'.</code>)。</p>
     </div>
     <div class="step">
       <h3>从源码构建</h3>
