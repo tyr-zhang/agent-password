@@ -65,7 +65,7 @@ func init() {
 		Run:     simpleCall("status"),
 	})
 	register(&Command{
-		Name: "cred add", Group: "Management (human)", Syntax: "agent-pwd cred add <web|ssh|db|redis|envvar> <label>",
+		Name: "cred add", Group: "Management (human)", Syntax: "agent-pwd cred add <web|ssh|db|redis|envvar|api> <label>",
 		Summary: "interactively add a credential; secret fields never enter shell history",
 		Flags: []Flag{
 			{Name: "secret", Summary: "optional JSON secret object (for automation only)"},
@@ -322,7 +322,7 @@ func readLine(c *Context, prompt string, hidden bool) (string, error) {
 func cmdCredAdd(c *Context) int {
 	kind, label := c.Arg(0), c.Arg(1)
 	if !store.ValidKind(store.Kind(kind)) || label == "" {
-		return c.Fail(1, c.T("usage: cred add <web|ssh|db|redis|envvar> <label>"))
+		return c.Fail(1, c.T("usage: cred add <web|ssh|db|redis|envvar|api> <label>"))
 	}
 	var secret store.Secret
 	if raw := c.String("secret", ""); raw != "" {
@@ -388,6 +388,15 @@ func promptSecret(c *Context, kind store.Kind) (store.Secret, error) {
 		}{{"host", &s.Host, false},
 			{"port (optional)", &portText, false},
 			{"password (optional)", &s.Password, true}}
+	case store.KindAPI:
+		fields = []struct {
+			name   string
+			target *string
+			hidden bool
+		}{{"origin (https://api.example.com, http:// on localhost)", &s.Host, false},
+			{"token", &s.Token, true},
+			{"auth (bearer/header, optional)", &s.Auth, false},
+			{"header name (for auth=header, optional)", &s.Header, false}}
 	case store.KindEnvVar:
 		vars, err := promptEnvVars(c)
 		if err != nil {

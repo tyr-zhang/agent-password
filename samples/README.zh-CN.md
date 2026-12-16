@@ -59,7 +59,15 @@ agent-pwd redis cmd --cred my-cache -- 'LRANGE queue:jobs' --arg 0 --arg 9
 
 Redis 是独立的 kind、独立的动作：`sql query` 拒绝 `redis` 凭据，反之亦然。命令按原样执行，包括写命令，并像所有动作一样写入审计。默认端口 `6379`，密码可选。
 
-需要调用 HTTP API？没有 `api call` 动作了：把 token 存进 `envvar` 凭据，用 `env run` 交给 `curl`（或任何客户端），或者为可信脚本申请一个 `fill` 句柄。
+需要调用 HTTP API？添加一个锁定 origin 的 `api` 凭据——请求由 daemon 自己发出，令牌只会进入它构建的那一个请求：
+
+```bash
+agent-pwd cred add api github --secret '{"host":"https://api.github.com","token":"ghp_…"}'
+agent-pwd api call --cred github -- '/octocat'
+agent-pwd api call --cred github -- 'POST /gists' --data '{"description":"hi"}' --header 'Content-Type: application/json'
+```
+
+origin 必须是 `https`（明文 `http` 仅在 `localhost` 上允许）；`auth` 默认为 `Bearer` 令牌，也可以是 `header` 并配自己的 `header` 名；不跟随重定向，origin 之外的路径不可达。还是想用 `curl`？把 token 存进 `envvar` 凭据，用 `env run` 交给它——那条路径会把令牌留在子进程里，`api` 动作不会。
 
 ## 环境变量注入
 

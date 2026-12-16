@@ -53,6 +53,7 @@ agent-pwd ssh exec --cred prod-db -- 'uptime'          # 在远程服务器上�
 agent-pwd sql query --cred prod-mysql -- 'SELECT id FROM users WHERE id = ?' --arg 42
                                                        # 读写 MySQL/Postgres；写操作立即执行
 agent-pwd redis cmd --cred cache -- 'GET session:42'   # 任意 Redis 命令，包括写命令
+agent-pwd api call --cred github -- 'POST /gists' --data '{"description":"hi"}'   # HTTP 请求由 daemon 发出；令牌不离开它
 agent-pwd env run --cred deploy-token -- ./deploy.sh   # 把凭据上的全部环境变量注入子进程
 ```
 

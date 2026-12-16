@@ -59,7 +59,15 @@ agent-pwd redis cmd --cred my-cache -- 'LRANGE queue:jobs' --arg 0 --arg 9
 
 Redis is its own kind and its own action: `sql query` refuses a `redis` credential and vice versa. The command runs as typed, writes included, and is audited like every other action. The default port is `6379` and the password is optional.
 
-Need to call an HTTP API? There is no `api call` action: store the token in an `envvar` credential and hand it to `curl` (or any client) with `env run`, or issue a `fill` handle for a trusted script.
+Need to call an HTTP API? Add an `api` credential pinned to its origin — the daemon makes the request itself, so the token reaches only the request it builds:
+
+```bash
+agent-pwd cred add api github --secret '{"host":"https://api.github.com","token":"ghp_…"}'
+agent-pwd api call --cred github -- '/octocat'
+agent-pwd api call --cred github -- 'POST /gists' --data '{"description":"hi"}' --header 'Content-Type: application/json'
+```
+
+The origin must be `https` (plain `http` survives only on `localhost`); `auth` defaults to a `Bearer` token and can be `header` with a `header` name of its own; redirects are not followed and no path outside the origin is reachable. Still want `curl`? Store the token in an `envvar` credential and hand it over with `env run` — that path leaves the token in a child process, the `api` action does not.
 
 ## Environment injection
 

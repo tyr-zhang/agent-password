@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"reflect"
 	"regexp"
@@ -21,6 +23,16 @@ import (
 	"github.com/tyr-zhang/agent-password/internal/protocol"
 	"github.com/tyr-zhang/agent-password/internal/store"
 )
+
+// isLoopback says whether a host is a machine talking to itself, where plain
+// http is its own transport security.
+func isLoopback(name string) bool {
+	if name == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(name)
+	return ip != nil && ip.IsLoopback()
+}
 
 func argString(args map[string]any, key string) string {
 	v, ok := args[key]
@@ -393,6 +405,36 @@ func validateSecret(kind store.Kind, s *store.Secret) error {
 		}
 		// The password stays optional: an unauthenticated Redis is common and
 		// the executor simply skips AUTH when there is none.
+	case store.KindAPI:
+		// The origin is a property of the credential, not a policy decision:
+		// every request this credential can make goes there and nowhere else.
+		if s.Host == "" {
+			return fmt.Errorf("api requires an origin such as https://api.example.com")
+		}
+		u, err := url.Parse(s.Host)
+		if err != nil || u.Path != "" {
+			return fmt.Errorf("api origin must be a bare origin such as https://api.example.com, not %q", s.Host)
+		}
+		switch {
+		case u.Scheme == "https" && u.Host != "":
+		case u.Scheme == "http" && isLoopback(u.Hostname()):
+			// Plain http survives only where there is no network to listen:
+			// the local development kind.
+		default:
+			return fmt.Errorf("api origin %q must be https (http only on localhost)", s.Host)
+		}
+		if s.Token == "" {
+			return fmt.Errorf("api requires a token")
+		}
+		switch s.Auth {
+		case "", "bearer":
+		case "header":
+			if s.Header == "" || strings.ContainsAny(s.Header, ":\r\n") {
+				return fmt.Errorf("api auth header needs a header name without a colon or newline")
+			}
+		default:
+			return fmt.Errorf("api auth must be bearer or header, not %q", s.Auth)
+		}
 	case store.KindEnvVar:
 		vars := s.EnvVars()
 		if len(vars) == 0 {

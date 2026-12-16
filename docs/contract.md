@@ -10,6 +10,8 @@ All action commands emit JSON by default. Secrets never appear in output.
 
 ### Actions (AI)
 
+- `agent-pwd api call --cred <label/id> -- "POST /v1/chat" [--data body] [--header k:v]...` — call the API this credential is pinned to; the token reaches only the daemon's own request
+  flags: --cred --data --header
 - `agent-pwd env run --cred <label/id> -- <command...>` — inject an envvar credential's variables into a child process and return redacted output
   flags: --cred
 - `agent-pwd fill --cred <label/id> --field username|password|<VAR>` — issue a one-shot, expiring handle; never returns the secret itself
@@ -28,7 +30,7 @@ All action commands emit JSON by default. Secrets never appear in output.
 - `agent-pwd audit tail [--n 50]` — show the latest audit records (no secret material)
   flags: --n
 - `agent-pwd audit verify` — verify the full audit hash chain
-- `agent-pwd cred add <web|ssh|db|redis|envvar> <label>` — interactively add a credential; secret fields never enter shell history
+- `agent-pwd cred add <web|ssh|db|redis|envvar|api> <label>` — interactively add a credential; secret fields never enter shell history
   flags: --secret --tags --port
 - `agent-pwd cred list` — list credential metadata
 - `agent-pwd cred rename <label/id> <new-label>` — change a credential's label; its ID, secret and history stay
@@ -63,7 +65,7 @@ agent-pwd is a credential proxy: you can USE credentials but you cannot READ the
 Never try to print, dump, guess or exfiltrate a plaintext secret. There is no `cred show --secret`, no HTTP API, no MCP server and no command that returns a stored value.
 
 ### What you can do
-- Run SSH commands, SQL queries, Redis commands, and child processes with injected environment variables.
+- Run SSH commands, SQL queries, Redis commands, HTTP API calls, and child processes with injected environment variables.
 - Request a one-time `fill` handle for a trusted child process; the handle is useless to a human reader.
 - Use credential labels with `--cred`; IDs are accepted for compatibility, and labels are matched first.
 

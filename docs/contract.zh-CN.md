@@ -10,6 +10,8 @@
 
 ### 操作（AI）
 
+- `agent-pwd api call --cred <label/id> -- "POST /v1/chat" [--data body] [--header k:v]...` — 调用该凭据锁定的 API；令牌只会进入 daemon 自己发出的请求
+  flags: --cred --data --header
 - `agent-pwd env run --cred <label/id> -- <command...>` — 将 envvar 凭据的各个变量注入子进程并返回脱敏后的输出
   flags: --cred
 - `agent-pwd fill --cred <label/id> --field username|password|<VAR>` — 签发一次性、会过期的 handle；绝不返回密钥本身
@@ -28,7 +30,7 @@
 - `agent-pwd audit tail [--n 50]` — 显示最新的审计记录（不含敏感内容）
   flags: --n
 - `agent-pwd audit verify` — 校验完整的审计哈希链
-- `agent-pwd cred add <web|ssh|db|redis|envvar> <label>` — 以交互方式添加凭据；敏感字段不会进入 shell 历史
+- `agent-pwd cred add <web|ssh|db|redis|envvar|api> <label>` — 以交互方式添加凭据；敏感字段不会进入 shell 历史
   flags: --secret --tags --port
 - `agent-pwd cred list` — 列出凭据元数据
 - `agent-pwd cred rename <label/id> <new-label>` — 修改凭据的 label；其 ID、密钥和历史记录保持不变
@@ -63,7 +65,7 @@ agent-pwd 是凭据代理：你可以使用（USE）凭据，但不能读取（R
 切勿尝试打印、转存、猜测或外传明文密钥。不存在 `cred show --secret`，没有 HTTP API、MCP 服务，也没有任何命令会返回已存储的值。
 
 ### 你可以做什么
-- 执行 SSH 命令、SQL 查询、Redis 命令，以及注入了环境变量的子进程。
+- 执行 SSH 命令、SQL 查询、Redis 命令、HTTP API 调用，以及注入了环境变量的子进程。
 - 为受信任的子进程申请一次性 `fill` handle；该 handle 对人工读取者毫无用处。
 - `--cred` 使用凭据 label；ID 仅为兼容保留，且 label 优先匹配。
 

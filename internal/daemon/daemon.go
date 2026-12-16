@@ -339,7 +339,7 @@ func (d *Daemon) dispatch(req protocol.Request) protocol.Response {
 	case "auth.rotate-password", "cred.add", "cred.list", "cred.show", "cred.rm", "cred.verify", "cred.rename",
 		"policy.add", "policy.list", "policy.rm", "audit.tail":
 		return vc.handleAdmin(req)
-	case "action.ssh", "action.sql", "action.redis", "action.env", "fill.issue", "fill.apply", "fill.revoke":
+	case "action.ssh", "action.sql", "action.redis", "action.api", "action.env", "fill.issue", "fill.apply", "fill.revoke":
 		return vc.handleAction(req)
 	default:
 		return protocol.Fail(protocol.CodeBadArgs, "unknown operation: "+req.Op)

@@ -16,6 +16,7 @@ const (
 	KindDB     Kind = "db"
 	KindRedis  Kind = "redis"
 	KindEnvVar Kind = "envvar"
+	KindAPI    Kind = "api"
 
 	// Removed kinds. Credentials written by an older version keep these
 	// values; they stay listable and removable, but no action accepts them.
@@ -25,7 +26,7 @@ const (
 
 func ValidKind(k Kind) bool {
 	switch k {
-	case KindWeb, KindSSH, KindDB, KindRedis, KindEnvVar:
+	case KindWeb, KindSSH, KindDB, KindRedis, KindEnvVar, KindAPI:
 		return true
 	default:
 		return false
@@ -71,6 +72,14 @@ type Secret struct {
 	// legacy single-pair form and stays readable for vaults written before
 	// this field existed.
 	Vars map[string]string `json:"vars,omitempty"`
+
+	// api. Host is the whole origin the credential is pinned to — every
+	// request goes there and nowhere else. Auth says where Token goes:
+	// "bearer" (the default) puts it in Authorization; "header" puts it in
+	// the header Header names.
+	Auth   string `json:"auth,omitempty"`
+	Header string `json:"header,omitempty"`
+	Token  string `json:"token,omitempty"`
 }
 
 // EnvVars returns every environment variable this credential injects: the

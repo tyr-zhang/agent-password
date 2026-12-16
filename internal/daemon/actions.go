@@ -25,7 +25,7 @@ func (d *vaultCtx) handleAction(req protocol.Request) protocol.Response {
 		return d.startAction(req, "fill", "fill.issue")
 	case "fill.apply":
 		return d.startAction(req, "fill", "fill.apply")
-	case "action.ssh", "action.sql", "action.redis", "action.env":
+	case "action.ssh", "action.sql", "action.redis", "action.api", "action.env":
 		action := strings.TrimPrefix(req.Op, "action.")
 		return d.startAction(req, action, action)
 	default:
@@ -40,6 +40,7 @@ var actionKind = map[string]store.Kind{
 	"ssh":   store.KindSSH,
 	"sql":   store.KindDB,
 	"redis": store.KindRedis,
+	"api":   store.KindAPI,
 	"env":   store.KindEnvVar,
 }
 

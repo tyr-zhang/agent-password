@@ -49,6 +49,26 @@ func init() {
 		},
 	})
 	register(&Command{
+		Name: "api call", Group: "Actions (AI)", Syntax: `agent-pwd api call --cred <label/id> -- "POST /v1/chat" [--data body] [--header k:v]...`,
+		Summary: "call the API this credential is pinned to; the token reaches only the daemon's own request",
+		Flags: []Flag{{Name: "cred", Summary: "api credential label or id"},
+			{Name: "data", Summary: "request body"},
+			{Name: "header", Summary: "extra header k:v (repeatable, none carries the token)"}},
+		Doc: []string{
+			"The daemon makes the request itself: the token is injected into its one request and never into any child process, output or audit record.",
+			`The request names a method and a path, as in "POST /v1/chat"; a bare "/v1/chat" is a GET. It goes to the origin the credential pins — an https one, or http on localhost for the local development kind — and nowhere else, and redirects are not followed: a 3xx with its Location is the answer.`,
+			"The answer is the status, the body redacted and capped like every other action's output.",
+			"There is no approval step, no allowlist of paths and no content filtering here, as nowhere else in agent-pwd: the lock is the boundary, and what runs is audited. What an agent may say to a model is a different layer's job.",
+		},
+		Run: func(c *Context) int {
+			result, e := Call("action.api", map[string]any{
+				"cred": c.String("cred", ""), "query": c.Arg(0),
+				"data": c.String("data", ""), "headers": c.Strings("header"),
+			})
+			return emitAction(c, result, e)
+		},
+	})
+	register(&Command{
 		Name: "env run", Group: "Actions (AI)", Syntax: "agent-pwd env run --cred <label/id> -- <command...>",
 		Summary: "inject an envvar credential's variables into a child process and return redacted output",
 		Flags:   []Flag{{Name: "cred", Summary: "envvar credential label or id"}},

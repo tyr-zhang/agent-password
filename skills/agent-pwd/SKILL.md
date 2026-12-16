@@ -53,6 +53,7 @@ agent-pwd ssh exec --cred prod-db -- 'uptime'          # run a command on a remo
 agent-pwd sql query --cred prod-mysql -- 'SELECT id FROM users WHERE id = ?' --arg 42
                                                        # read or write MySQL/Postgres; writes run immediately
 agent-pwd redis cmd --cred cache -- 'GET session:42'   # any Redis command, writes included
+agent-pwd api call --cred github -- 'POST /gists' --data '{"description":"hi"}'   # the daemon makes the HTTP request; the token never leaves it
 agent-pwd env run --cred deploy-token -- ./deploy.sh   # inject all of the credential's env vars into a child process
 ```
 

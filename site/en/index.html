@@ -61,12 +61,12 @@ irm https://raw.githubusercontent.com/tyr-zhang/agent-password/main/scripts/inst
 
   <div class="grid">
     <div class="card">
-      <h3>Five credential kinds</h3>
-      <p><code>web</code> (user name + password), <code>ssh</code>, <code>db</code> (MySQL / PostgreSQL), <code>redis</code> and <code>envvar</code> (any number of variables). The label is the primary key for adding, referring and renaming.</p>
+      <h3>Six credential kinds</h3>
+      <p><code>web</code> (user name + password), <code>ssh</code>, <code>db</code> (MySQL / PostgreSQL), <code>redis</code>, <code>envvar</code> (any number of variables) and <code>api</code> (an API token pinned to one origin). The label is the primary key for adding, referring and renaming.</p>
     </div>
     <div class="card">
       <h3>Actions, not values</h3>
-      <p><code>ssh exec</code> with strict known_hosts; <code>sql query</code> with bound parameters; <code>redis cmd</code> runs the command as typed, writes included, always audited; <code>env run</code> injects variables into a child process. Output is redacted and capped.</p>
+      <p><code>ssh exec</code> with strict known_hosts; <code>sql query</code> with bound parameters; <code>redis cmd</code> runs the command as typed, writes included, always audited; <code>api call</code> has the daemon make the HTTP request itself, the token reaching only that one request; <code>env run</code> injects variables into a child process. Output is redacted and capped.</p>
     </div>
     <div class="card">
       <h3>fill handles</h3>

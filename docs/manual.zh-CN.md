@@ -34,7 +34,7 @@ agent-pwd audit verify               # 校验哈希链
 
 - **只有 CLI。** Agent 不能直接打开 socket，只能执行命令。动作命令默认输出 JSON（用 `--human` 切换为紧凑文本）；daemon IPC 信封不会暴露给调用方。
 - **Label 是主键。** `cred add <kind> <label>` 遇到已存在的 label 会原地覆盖该凭据：ID 与 `created_at` 保留，`updated_at` 及所有 secret 字段被替换，旧 vault 中重复的 label 会被清理。`--cred`、`cred show` 与 `cred rm` 都接受 label 或 ID。
-- **动作而非值。** 不存在 `cred show --secret`，没有 HTTP API，也没有任何命令返回已存储的值。daemon 会把密钥注入 SSH 连接、SQL 客户端、Redis 连接、子进程和一次性 fill handle。
+- **动作而非值。** 不存在 `cred show --secret`，没有 HTTP API，也没有任何命令返回已存储的值。daemon 会把密钥注入 SSH 连接、SQL 客户端、Redis 连接、它自己发出的 HTTP 请求、子进程和一次性 fill handle。
 - **解锁即放行。** 没有策略引擎，也没有确认环节：vault 一旦解锁，凭据类型支持的动作都会直接执行，每个执行器都按请求运行——SQL 写入、Redis 写入、任意 SSH 命令、任意子进程。`cred show` 仍然永远不返回密钥。不用的时候请锁上。
 - **全程审计。** `started` 与 `completed` 结果都会追加到哈希链日志，`audit verify` 可检测篡改、缺口和顺序变化。
 
@@ -190,7 +190,7 @@ agent-pwd status                     # 以秒显示实际生效值
 
 ## 4. 凭据管理
 
-`agent-pwd cred add <web|ssh|db|redis|envvar> <label>` 默认交互式录入：字段从终端/stdin 读取，隐藏字段不回显，从而不会进入 shell 历史。
+`agent-pwd cred add <web|ssh|db|redis|envvar|api> <label>` 默认交互式录入：字段从终端/stdin 读取，隐藏字段不回显，从而不会进入 shell 历史。
 
 ```bash
 agent-pwd cred add web github
@@ -198,6 +198,7 @@ agent-pwd cred add ssh bastion
 agent-pwd cred add db prod-mysql
 agent-pwd cred add redis cache
 agent-pwd cred add envvar deploy-token
+agent-pwd cred add api github
 ```
 
 各类凭据的交互字段顺序：
@@ -209,6 +210,7 @@ agent-pwd cred add envvar deploy-token
 | `db` | `protocol (mysql/postgres)`、`host`、`port (optional)`、`server_user`、`password`、`database (optional)` | `password` |
 | `redis` | `host`、`port (optional)`、`password (optional)` | `password` |
 | `envvar` | `key (empty to finish)` + `value`，循环提示直到输入空 key | `value` |
+| `api` | `origin`、`token`、`auth（可选）`、`header 名（可选）` | `token` |
 
 自动化场景使用 `--secret` 加 JSON 对象。JSON 层面所有字段均可省略，但 daemon 会校验每种凭据的必填项：
 
@@ -227,6 +229,10 @@ agent-pwd cred add envvar deploy-token
 | `key` | string | `envvar` | 兼容 | 单个环境变量名（每个凭据一组） |
 | `value` | string | `envvar` | 兼容 | `key` 对应的值 |
 | `vars` | object | `envvar` | 是 | 环境变量名到值的映射，例如 `{"DEPLOY_TOKEN":"…","REGISTRY_USER":"…"}`；变量名冲突时 `vars` 优先于 `key`/`value`。`vars` 与 `key`/`value` 至少提供一种 |
+| `host` | string | `api` | 是 | 请求锁定的完整 origin，如 `https://api.example.com`（仅 localhost 上允许裸 `http://`） |
+| `token` | string | `api` | 是 | API 令牌；只有 daemon 自己的请求能碰到它 |
+| `auth` | string | `api` | 否 | `bearer`（默认，`Authorization: Bearer` 头）或 `header` |
+| `header` | string | `api` | auth=header 时 | 令牌所走的头名称，如 `X-Api-Key` |
 
 `cred add` 其他标志：`--tags a,b,c`（逗号分隔）和 `--port N`。`--port` 仅为兼容别名：无论端口来自 `--secret` 还是交互提示，它都会覆盖 `secret.port`。自动化时请始终把规范的 `port` 字段放进 `--secret`。
 
@@ -370,6 +376,22 @@ agent-pwd redis cmd --cred cache -- 'LRANGE queue:jobs' --arg 0 --arg 9
 - 若凭据中有密码，会自动发送 `AUTH`；密码可选，因为无认证的 Redis 很常见。默认端口 6379。
 - 结果包含 `output` 与 `truncated`；值在输出前会脱敏。
 - 这个动作拒绝 `db` 凭据，`sql query` 也拒绝 `redis` 凭据：两种 kind 不再重叠。
+
+### API 调用
+
+`agent-pwd api call --cred <label/id> -- "POST /v1/chat" [--data body] [--header k:v]...` 需要 `api` 凭据，请求由 daemon 自己发出：令牌只注入它发出的这一个请求，从不进入任何子进程、输出或审计记录。请求写方法和路径（只写 `/v1/chat` 即为 GET），发往凭据锁定的 origin；答案是 `status` 和 `body`，与其他所有动作一样经过脱敏和截断。
+
+```bash
+agent-pwd cred add api github --secret '{"host":"https://api.github.com","token":"ghp_…"}'
+agent-pwd api call --cred github -- '/octocat'
+agent-pwd api call --cred github -- 'POST /gists' --data '{"description":"hi"}' --header 'Content-Type: application/json'
+```
+
+- origin 是凭据的属性，不是策略决定：每个请求只去那里、别处不去。必须是 `https` origin；明文 `http` 仅在 `localhost` 上存活（本机开发用），证书按系统根验证。
+- `auth` 默认为 `bearer`（`Authorization: Bearer <token>` 头）；`header` 则把令牌放进 `header` 字段指定的头，适配 `X-Api-Key` 风格。
+- 不跟随重定向——3xx 连同 `Location` 就是答案，令牌不会被重发到任何地方。
+- 这里没有审批环节、没有路径白名单、也没有内容过滤——与 agent-pwd 的所有其他部分一样：锁就是边界，执行必有审计。agent 该对模型说什么，那是另一层的事。
+- `envvar` 凭据仍可走 `curl` 路线（`env run`），但那会把令牌留在子进程里；`api` 动作不会。
 
 ### 环境变量注入
 
@@ -520,12 +542,13 @@ agent-pwd docs --format json
 | 启动 daemon | `agent-pwd daemon --foreground` 或 `agent-pwd daemon` |
 | 初始化 / 解锁 / 锁定 / 查看 | `agent-pwd init` / `agent-pwd unlock` / `agent-pwd lock [--all]` / `agent-pwd status` |
 | 多 vault | `agent-pwd --vault <name> <command>`（默认 `default`，也可用 `AGENT_PWD_VAULT`）；`agent-pwd vault list` |
-| 添加凭据 | `agent-pwd cred add <web|ssh|db|redis|envvar> <label> [--secret JSON] [--tags a,b] [--port N]` |
+| 添加凭据 | `agent-pwd cred add <web|ssh|db|redis|envvar|api> <label> [--secret JSON] [--tags a,b] [--port N]` |
 | 列表 / 查看 / 改名 / 删除 / 恢复 | `agent-pwd cred list` / `agent-pwd cred show <label/id>` / `agent-pwd cred rename <label/id> <new-label>` / `agent-pwd cred rm <label/id>` / `agent-pwd cred restore --from <backup>` |
 | 核对已存的登录信息 | `agent-pwd cred verify <label/id> [--field <name>[,<name>]]`（手动输入这些值；仅限终端） |
 | SSH | `agent-pwd ssh exec --cred <label/id> -- '<command>' [--insecure-host-key]` |
 | SQL | `agent-pwd sql query --cred <label/id> -- '<SQL>' [--arg v]...` |
 | Redis | `agent-pwd redis cmd --cred <label/id> -- '<命令>' [--arg v]...` |
+| API | `agent-pwd api call --cred <label/id> -- "METHOD /path" [--data body] [--header k:v]...` |
 | 环境变量注入 | `agent-pwd env run --cred <label/id> -- <command...>` |
 | fill / apply | `agent-pwd fill --cred <label/id> --field username|password|<VAR>`（可重复）；`agent-pwd fill apply --handle <h> [--no-env] -- <command...>` |
 | 审计 / 健康 | `agent-pwd audit tail [--n 50]` / `agent-pwd audit verify` / `agent-pwd doctor` |

@@ -61,12 +61,12 @@ irm https://raw.githubusercontent.com/tyr-zhang/agent-password/main/scripts/inst
 
   <div class="grid">
     <div class="card">
-      <h3>五类凭据</h3>
-      <p><code>web</code>(用户名 + 密码)、<code>ssh</code>、<code>db</code>(MySQL / PostgreSQL)、<code>redis</code>、<code>envvar</code>(任意多个变量)。label 是主键,添加、引用、改名都以它为准。</p>
+      <h3>六类凭据</h3>
+      <p><code>web</code>(用户名 + 密码)、<code>ssh</code>、<code>db</code>(MySQL / PostgreSQL)、<code>redis</code>、<code>envvar</code>(任意多个变量)、<code>api</code>(锁定 origin 的 API 令牌)。label 是主键,添加、引用、改名都以它为准。</p>
     </div>
     <div class="card">
       <h3>动作执行</h3>
-      <p><code>ssh exec</code> 强制主机密钥校验;<code>sql query</code> 参数绑定;<code>redis cmd</code> 命令按原样执行,读写皆可,全程审计;<code>env run</code> 把变量注入子进程。输出一律脱敏并截断。</p>
+      <p><code>ssh exec</code> 强制主机密钥校验;<code>sql query</code> 参数绑定;<code>redis cmd</code> 命令按原样执行,读写皆可,全程审计;<code>api call</code> 由 daemon 自己发 HTTP 请求,令牌只进它那一个请求;<code>env run</code> 把变量注入子进程。输出一律脱敏并截断。</p>
     </div>
     <div class="card">
       <h3>fill 一次性句柄</h3>

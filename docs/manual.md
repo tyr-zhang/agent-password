@@ -34,7 +34,7 @@ Key concepts:
 
 - **CLI only.** An agent cannot open a socket directly; it runs commands. Action commands print JSON by default (`--human` for compact text). The daemon IPC envelope is never exposed to callers.
 - **Labels are primary.** `cred add <kind> <label>` with an existing label overwrites that credential: the ID and `created_at` are preserved, `updated_at` and all secret fields are replaced, and older duplicate labels are removed. `--cred`, `cred show`, and `cred rm` accept either the label or the ID.
-- **Actions, not values.** There is no `cred show --secret`, no HTTP API, and no command that returns a stored value. The daemon injects secrets into SSH connections, SQL clients, Redis connections, child processes, and one-shot fill handles.
+- **Actions, not values.** There is no `cred show --secret`, no HTTP API, and no command that returns a stored value. The daemon injects secrets into SSH connections, SQL clients, Redis connections, its own HTTP requests, child processes, and one-shot fill handles.
 - **Unlocked means allowed.** There is no policy engine and no confirmation step: an unlocked vault runs every action its credential kind supports, and every executor runs what is asked — SQL writes, Redis writes, arbitrary SSH commands, arbitrary child processes. `cred show` still never returns a secret. Lock the vault when you are not using it.
 - **Everything is audited.** Started and completed outcomes are appended to a hash-chained log that `audit verify` can check for edits, gaps, and reordering.
 
@@ -190,7 +190,7 @@ Wrong-password backoff:
 
 ## 4. Credential management
 
-`agent-pwd cred add <web|ssh|db|redis|envvar> <label>` is interactive by default: fields are read from the terminal/stdin and hidden fields are not echoed, keeping them out of shell history.
+`agent-pwd cred add <web|ssh|db|redis|envvar|api> <label>` is interactive by default: fields are read from the terminal/stdin and hidden fields are not echoed, keeping them out of shell history.
 
 ```bash
 agent-pwd cred add web github
@@ -198,6 +198,7 @@ agent-pwd cred add ssh bastion
 agent-pwd cred add db prod-mysql
 agent-pwd cred add redis cache
 agent-pwd cred add envvar deploy-token
+agent-pwd cred add api github
 ```
 
 Interactive field order by kind:
@@ -209,6 +210,7 @@ Interactive field order by kind:
 | `db` | `protocol (mysql/postgres)`, `host`, `port (optional)`, `server_user`, `password`, `database (optional)` | `password` |
 | `redis` | `host`, `port (optional)`, `password (optional)` | `password` |
 | `envvar` | `key (empty to finish)` + `value`, repeated until you enter an empty key | `value` |
+| `api` | `origin`, `token`, `auth (optional)`, `header name (optional)` | `token` |
 
 For automation use `--secret` with a JSON object. All fields are optional at the JSON level but each kind has required fields enforced by the daemon:
 
@@ -227,6 +229,10 @@ For automation use `--secret` with a JSON object. All fields are optional at the
 | `key` | string | `envvar` | legacy | Single environment variable name (one pair per credential) |
 | `value` | string | `envvar` | legacy | Value for `key` |
 | `vars` | object | `envvar` | yes | Map of environment variable names to values, e.g. `{"DEPLOY_TOKEN":"…","REGISTRY_USER":"…"}`; wins over `key`/`value` on a name collision. One of `vars` or `key`/`value` is required |
+| `host` | string | `api` | yes | The whole origin every request is pinned to, e.g. `https://api.example.com` (bare `http://` on localhost only) |
+| `token` | string | `api` | yes | The API token; reached only by the daemon's own request |
+| `auth` | string | `api` | no | `bearer` (the default, an `Authorization: Bearer` header) or `header` |
+| `header` | string | `api` | for `auth=header` | The header name the token travels in, e.g. `X-Api-Key` |
 
 Other `cred add` flags: `--tags a,b,c` (comma-separated) and `--port N`. `--port` is only a compatibility alias: it overrides `secret.port`, whether the port came from `--secret` or the interactive prompt. Always put the canonical `port` field inside `--secret` for automation.
 
@@ -370,6 +376,22 @@ agent-pwd redis cmd --cred cache -- 'LRANGE queue:jobs' --arg 0 --arg 9
 - A stored password is sent as `AUTH` automatically; it is optional, because an unauthenticated Redis is common. The default port is 6379.
 - The result contains `output` and `truncated`; values are redacted before output.
 - A `db` credential is refused by this action, and a `redis` credential is refused by `sql query`: the kinds no longer overlap.
+
+### API calls
+
+`agent-pwd api call --cred <label/id> -- "POST /v1/chat" [--data body] [--header k:v]...` requires an `api` credential, and the daemon makes the request itself: the token is injected into its one request and never into any child process, output or audit record. The request names a method and a path (`/v1/chat` alone is a GET) under the origin the credential pins, and the answer is `status` plus the `body`, redacted and capped like every other action's output.
+
+```bash
+agent-pwd cred add api github --secret '{"host":"https://api.github.com","token":"ghp_…"}'
+agent-pwd api call --cred github -- '/octocat'
+agent-pwd api call --cred github -- 'POST /gists' --data '{"description":"hi"}' --header 'Content-Type: application/json'
+```
+
+- The origin is a property of the credential, not a policy decision: every request goes there and nowhere else. It must be an `https` origin; plain `http` survives only on `localhost`, for the local development kind, and certificates are verified against the system roots.
+- `auth` defaults to `bearer` (an `Authorization: Bearer <token>` header); `header` puts the token in a header the `header` field names, for the `X-Api-Key` style.
+- Redirects are not followed — a 3xx with its `Location` is the answer, so the token is never re-sent anywhere.
+- There is no approval step, no allowlist of paths and no content filtering here, as nowhere else in agent-pwd: the lock is the boundary, and what runs is audited. What an agent may say to a model is a different layer's job.
+- An `envvar` credential still serves the `curl` route (`env run`), which leaves the token in a child process; the `api` action does not.
 
 ### Environment variable injection
 
@@ -519,12 +541,13 @@ There is no approval step and no policy engine: an unlocked vault executes whate
 | Start daemon | `agent-pwd daemon --foreground` or `agent-pwd daemon` |
 | Initialize / unlock / lock / inspect | `agent-pwd init` / `agent-pwd unlock` / `agent-pwd lock [--all]` / `agent-pwd status` |
 | Vaults | `agent-pwd --vault <name> <command>` (default `default`, also `AGENT_PWD_VAULT`); `agent-pwd vault list` |
-| Add credentials | `agent-pwd cred add <web|ssh|db|redis|envvar> <label> [--secret JSON] [--tags a,b] [--port N]` |
+| Add credentials | `agent-pwd cred add <web|ssh|db|redis|envvar|api> <label> [--secret JSON] [--tags a,b] [--port N]` |
 | List / show / rename / remove / restore | `agent-pwd cred list` / `agent-pwd cred show <label/id>` / `agent-pwd cred rename <label/id> <new-label>` / `agent-pwd cred rm <label/id>` / `agent-pwd cred restore --from <backup>` |
 | Check a stored login | `agent-pwd cred verify <label/id> [--field <name>[,<name>]]` (type the values; terminal only) |
 | SSH | `agent-pwd ssh exec --cred <label/id> -- '<command>' [--insecure-host-key]` |
 | SQL | `agent-pwd sql query --cred <label/id> -- '<SQL>' [--arg v]...` |
 | Redis | `agent-pwd redis cmd --cred <label/id> -- '<command>' [--arg v]...` |
+| API | `agent-pwd api call --cred <label/id> -- "METHOD /path" [--data body] [--header k:v]...` |
 | Environment injection | `agent-pwd env run --cred <label/id> -- <command...>` |
 | Fill / apply | `agent-pwd fill --cred <label/id> --field username|password|<VAR>` (repeatable); `agent-pwd fill apply --handle <h> [--no-env] -- <command...>` |
 | Audit / health | `agent-pwd audit tail [--n 50]` / `agent-pwd audit verify` / `agent-pwd doctor` |

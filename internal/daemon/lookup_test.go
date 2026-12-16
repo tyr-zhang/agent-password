@@ -105,6 +105,11 @@ func TestValidateSecretPerKind(t *testing.T) {
 		{store.KindDB, store.Secret{Protocol: "postgres", Host: "h", ServerUser: "u", Password: "p"}},
 		// Redis may be unauthenticated.
 		{store.KindRedis, store.Secret{Host: "h"}},
+		// The api origin is pinned where the credential is written; plain
+		// http survives only on the machine talking to itself.
+		{store.KindAPI, store.Secret{Host: "https://api.example.com", Token: "t"}},
+		{store.KindAPI, store.Secret{Host: "http://127.0.0.1:8765", Token: "t"}},
+		{store.KindAPI, store.Secret{Host: "https://api.example.com", Token: "t", Auth: "header", Header: "X-Api-Key"}},
 	}
 	for _, tc := range ok {
 		s := tc.secret
@@ -120,6 +125,12 @@ func TestValidateSecretPerKind(t *testing.T) {
 		{store.KindDB, store.Secret{Protocol: "redis", Host: "h", ServerUser: "u", Password: "p"}}, // redis is its own kind now
 		{store.KindDB, store.Secret{Protocol: "mysql", Host: "h", ServerUser: "u"}},                // no password
 		{store.KindRedis, store.Secret{Password: "p"}},                                             // no host
+		{store.KindAPI, store.Secret{Token: "t"}},                                                  // no origin
+		{store.KindAPI, store.Secret{Host: "http://api.example.com", Token: "t"}},                   // plain http off loopback
+		{store.KindAPI, store.Secret{Host: "https://api.example.com/v1", Token: "t"}},               // a path is not an origin
+		{store.KindAPI, store.Secret{Host: "https://api.example.com"}},                             // no token
+		{store.KindAPI, store.Secret{Host: "https://api.example.com", Token: "t", Auth: "digest"}}, // unknown auth
+		{store.KindAPI, store.Secret{Host: "https://api.example.com", Token: "t", Auth: "header"}}, // no header name
 	}
 	for _, tc := range bad {
 		s := tc.secret
@@ -131,7 +142,8 @@ func TestValidateSecretPerKind(t *testing.T) {
 
 func TestActionKindPairing(t *testing.T) {
 	want := map[string]store.Kind{
-		"ssh": store.KindSSH, "sql": store.KindDB, "redis": store.KindRedis, "env": store.KindEnvVar,
+		"ssh": store.KindSSH, "sql": store.KindDB, "redis": store.KindRedis,
+		"api": store.KindAPI, "env": store.KindEnvVar,
 	}
 	for action, kind := range want {
 		if actionKind[action] != kind {

@@ -110,6 +110,8 @@ func (e *Executor) Run(ctx context.Context, cred *store.Credential, action strin
 		return e.runSQL(ctx, cred, args)
 	case "redis":
 		return e.runRedisAction(ctx, cred, args)
+	case "api":
+		return e.runAPIAction(ctx, cred, args)
 	case "env":
 		return e.runEnv(ctx, cred, args)
 	case "fill.apply":
