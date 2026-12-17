@@ -11,7 +11,7 @@ description: Use the agent-pwd CLI to run actions with stored credentials (SSH, 
 
 ## Install (when the CLI is missing)
 
-A missing binary is the only case where you install. Run the one-liner for the user's platform, or hand it to them — the script resolves the latest GitHub release, verifies the download against the release's `checksums.txt`, and installs per-user:
+A missing binary is the only case where you install. Run the one-liner for the user's platform, or hand it to them — the script resolves the latest GitHub release, verifies the download against the release's `checksums.txt`, and installs per-user. For pinning, PATH setup, upgrading and source builds, read [references/install.md](references/install.md) ([中文](references/install.zh-CN.md)).
 
 ```bash
 # macOS / Linux -> ~/.local/bin
@@ -57,7 +57,16 @@ agent-pwd api call --cred github -- 'POST /gists' --data '{"description":"hi"}' 
 agent-pwd env run --cred deploy-token -- ./deploy.sh   # inject all of the credential's env vars into a child process
 ```
 
-For an HTTP API, use the `api call` action with an `api` credential pinned to one https origin: agent-pwd makes the request itself, so the token reaches only that one request, never a child process or the output. Redirects are not followed; a 3xx with its Location is the answer. The `envvar`-and-curl route (`env run`) still exists for clients agent-pwd does not speak, but it leaves the token in the child process. `--insecure-host-key` disables SSH host-key verification; use it only for tests and tell the user when you do.
+For an HTTP API, use `api call` with an `api` credential pinned to one https origin; for SQL, bind values with `--arg` and treat transport security as a real risk on remote databases; for Redis, writes run as typed. Read the relevant reference before using one of these actions:
+
+| Task | Reference |
+|---|---|
+| Install, pin, upgrade, source builds | [references/install.md](references/install.md) · [中文](references/install.zh-CN.md) |
+| HTTP APIs, token injection, origins, redirects | [references/api.md](references/api.md) · [中文](references/api.zh-CN.md) |
+| SQL binds, writes, MySQL/PostgreSQL transport | [references/sql.md](references/sql.md) · [中文](references/sql.zh-CN.md) |
+| Redis commands, writes, AUTH transport | [references/redis.md](references/redis.md) · [中文](references/redis.zh-CN.md) |
+
+The `envvar`-and-curl route (`env run`) still exists for clients agent-pwd does not speak, but it leaves the token in the child process. `--insecure-host-key` disables SSH host-key verification; use it only for tests and tell the user when you do.
 
 ## Fill a user name and password (`fill`)
 

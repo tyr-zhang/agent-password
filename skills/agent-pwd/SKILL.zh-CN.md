@@ -11,7 +11,7 @@ description: 通过 agent-pwd CLI 使用已存储的凭据执行动作（SSH、S
 
 ## 安装（CLI 缺失时）
 
-只有二进制缺失时才需要安装。为用户平台执行一行命令，或直接交给用户——脚本会解析最新 GitHub release，用 release 自带的 `checksums.txt` 校验下载内容，并安装到用户目录：
+只有二进制缺失时才需要安装。为用户平台执行一行命令，或直接交给用户——脚本会解析最新 GitHub release，用 release 自带的 `checksums.txt` 校验下载内容，并安装到用户目录。固定版本、PATH、升级和源码构建见 [references/install.zh-CN.md](references/install.zh-CN.md)（[English](references/install.md)）：
 
 ```bash
 # macOS / Linux -> ~/.local/bin
@@ -57,7 +57,16 @@ agent-pwd api call --cred github -- 'POST /gists' --data '{"description":"hi"}' 
 agent-pwd env run --cred deploy-token -- ./deploy.sh   # 把凭据上的全部环境变量注入子进程
 ```
 
-调用 HTTP API 请用 `api call` 动作配合锁定单一 https origin 的 `api` 凭据：HTTP 请求由 agent-pwd 自己发出，令牌只进入那一个请求，不进入子进程或输出。重定向不跟随：3xx 连同 Location 就是答案。`envvar` 加 curl 的路线（`env run`）仍适用于 agent-pwd 不直接支持的客户端，但那会把令牌留在子进程里。`--insecure-host-key` 会关闭 SSH 主机密钥校验，仅用于测试；使用时须告知用户。
+调用 HTTP API 用 `api call` 配锁定单一 https origin 的 `api` 凭据；SQL 用 `--arg` 绑定值，远程库要如实说明传输风险；Redis 的写命令按原样执行。使用这些动作前读对应参考：
+
+| 任务 | 参考 |
+|---|---|
+| 安装、固定版本、升级、源码构建 | [references/install.zh-CN.md](references/install.zh-CN.md) · [English](references/install.md) |
+| HTTP API、令牌注入、origin、重定向 | [references/api.zh-CN.md](references/api.zh-CN.md) · [English](references/api.md) |
+| SQL 绑定参数、写操作、MySQL/PostgreSQL 传输 | [references/sql.zh-CN.md](references/sql.zh-CN.md) · [English](references/sql.md) |
+| Redis 命令、写操作、AUTH 传输 | [references/redis.zh-CN.md](references/redis.zh-CN.md) · [English](references/redis.md) |
+
+`envvar` 加 curl 的路线（`env run`）仍适用于 agent-pwd 不直接支持的客户端，但那会把令牌留在子进程里。`--insecure-host-key` 会关闭 SSH 主机密钥校验，仅用于测试；使用时须告知用户。
 
 ## 填写用户名和密码（`fill`）
 

@@ -36,7 +36,7 @@ Strict `known_hosts` verification is on by default: the data directory must cont
 ```bash
 agent-pwd cred add db my-db            # protocol=mysql|postgres, host, port, server_user, password
 
-# reads: SELECT / SHOW / DESCRIBE / DESC / EXPLAIN are auto-allowed
+# reads: no classification — any statement runs as typed, writes included
 agent-pwd sql query --cred my-db -- 'SELECT id, email, created_at FROM users WHERE id = ?' --arg 42
 agent-pwd sql query --cred my-db -- 'SELECT table_name, table_rows FROM information_schema.tables WHERE table_schema = DATABASE() ORDER BY table_rows DESC LIMIT 20'
 agent-pwd sql query --cred my-pg -- 'EXPLAIN SELECT * FROM orders WHERE user_id = $1' --arg 42
