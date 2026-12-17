@@ -112,7 +112,7 @@ agent-pwd service uninstall          # 删除当前用户的自启动项
 ```bash
 agent-pwd upgrade --check            # 只报告最新发布版，不安装
 agent-pwd upgrade                    # 安装并重启 daemon
-agent-pwd upgrade --version v1.1.0   # 安装指定的发布版
+agent-pwd upgrade --version v1.3.0   # 安装指定的发布版
 ```
 
 `upgrade` 从本项目的 GitHub releases 下载，并在改动磁盘上任何东西之前用发布版的 `checksums.txt` 校验压缩包。新二进制会先试运行一次，确认它报告的版本就是要安装的版本。上一版二进制保留在同目录的 `agent-pwd.prev`，可手工放回。正在运行的 daemon 会被请求停止（这会锁定所有 vault），然后在新二进制上重启；之后请执行 `agent-pwd unlock`。开发构建（version 为 `dev`）不用 `--version` 指定时不会被替换；显式指定更旧的发布版时会给出警告：两者都可能读不了当前的 vault。请以安装 `agent-pwd` 的那个用户运行，不要用 root。在 GitHub 限流的网络上，用 `--version <tag>` 指定发布版，稍后再试。

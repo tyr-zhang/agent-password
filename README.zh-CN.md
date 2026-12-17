@@ -14,7 +14,7 @@
 
 传统密码管理器以“人方便读出密码”为第一目标；本项目恰好相反：AI 可以*使用*凭据完成任务，但无法读取凭据本身。
 
-- 五类凭据：`web`、`ssh`、`db`、`redis`、`envvar`。
+- 六类凭据：`web`、`ssh`、`db`、`redis`、`envvar`、`api`。
 - 一个 daemon 多个 vault：`--vault work`（默认 `default`），各自独立的主密码与审计链。
 - 哈希链审计日志，动作可追溯、凭据可即时吊销。
 - 单一 Go 二进制，`CGO_ENABLED=0`，支持 macOS / Windows / Linux。

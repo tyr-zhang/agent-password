@@ -14,8 +14,8 @@ A personal credential proxy for AI agents. Secrets are stored encrypted in a sin
 
 Traditional password managers optimize for humans reading secrets. This project optimizes for the opposite: an AI can *use* a credential to complete a task but cannot read the credential itself.
 
-- Five credential kinds: `web`, `ssh`, `db`, `redis`, `envvar`.
-- Multiple vaults in one daemon: `--vault work` (default `default`), each with its own master password, policies and audit chain.
+- Six credential kinds: `web`, `ssh`, `db`, `redis`, `envvar`, `api`.
+- Multiple vaults in one daemon: `--vault work` (default `default`), each with its own master password, session and audit chain.
 - Audit log with SHA-256 hash chaining; every action is traceable and revocable.
 - Single Go binary, `CGO_ENABLED=0`, macOS / Windows / Linux.
 
