@@ -99,7 +99,7 @@ agent-pwd docs > ~/.claude/agent-pwd-contract.md
 
 把生成的契约嵌入 `CLAUDE.md` 或技能说明。契约包含能力边界、JSON schema 和退出码，并明确声明 AI 不能读取密码。
 
-仓库自带可直接使用的人工技能：[`skills/agent-pwd/SKILL.zh-CN.md`](skills/agent-pwd/SKILL.zh-CN.md)；完整操作手册见 [`docs/manual.zh-CN.md`](docs/manual.zh-CN.md)。每种场景的命令示例可直接复制粘贴，见 [`samples/README.zh-CN.md`](samples/README.zh-CN.md)：浏览器自动化、SSH、SQL、Redis、环境变量注入、fill 和运维。
+仓库自带可直接使用的人工技能（英文）：[`skills/agent-pwd/SKILL.md`](skills/agent-pwd/SKILL.md)；完整操作手册见 [`docs/manual.zh-CN.md`](docs/manual.zh-CN.md)。每种场景的命令示例可直接复制粘贴，见 [`samples/README.zh-CN.md`](samples/README.zh-CN.md)：浏览器自动化、SSH、SQL、Redis、环境变量注入、fill 和运维。
 
 ## 多语言
 

@@ -559,7 +559,7 @@ agent-pwd docs --format json
 
 - [AI 集成契约](contract.zh-CN.md)——由 `agent-pwd docs` 生成，包含精确的命令注册表与 JSON 契约。
 - [本地化指南](i18n.zh-CN.md)——支持的语言与不可翻译的机器 token。
-- [agent-pwd 技能](../skills/agent-pwd/SKILL.zh-CN.md)——面向 agent 的硬性规则与用法。
+- [agent-pwd 技能](../skills/agent-pwd/SKILL.md)——面向 agent 的硬性规则与用法（英文，细节在 `references/`）。
 - [可运行示例](../samples/README.zh-CN.md)——浏览器自动化、SSH、SQL、Redis、env、fill 与运维的可复制命令示例。
 - [README](../README.zh-CN.md)——安装快速上手与项目概览。
 - [安全政策](../SECURITY.zh-CN.md)——信任边界与漏洞私密报告方式。
