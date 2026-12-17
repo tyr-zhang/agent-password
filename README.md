@@ -33,7 +33,7 @@ Windows (PowerShell):
 irm https://raw.githubusercontent.com/tyr-zhang/agent-password/main/scripts/install.ps1 | iex
 ```
 
-Both resolve the latest GitHub release, verify the download against the release's `checksums.txt`, and install per-user: `~/.local/bin` on macOS/Linux, `%LOCALAPPDATA%\Programs\agent-pwd` on Windows (user PATH is updated). Pin a version with `--version v1.2.0` (PowerShell: `$env:AGENT_PWD_VERSION = 'v1.2.0'.`).
+Both resolve the latest GitHub release, verify the download against the release's `checksums.txt`, and install per-user: `~/.local/bin` on macOS/Linux, `%LOCALAPPDATA%\Programs\agent-pwd` on Windows (user PATH is updated). Pin a version with `--version v1.3.0` (PowerShell: `$env:AGENT_PWD_VERSION = 'v1.3.0'`).
 
 Build from source instead:
 

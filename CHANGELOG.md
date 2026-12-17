@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-17
+
 ### Added
 
 - `agent-pwd api call --cred <label/id> -- "POST /v1/chat" [--data body] [--header k:v]...` with a new `api` credential kind: the daemon makes the HTTP request itself, so the token is injected into its one request and never into a child process, an output or an audit record. The origin is a property of the credential — every request goes there and nowhere else; it must be `https` (plain `http` survives only on `localhost`), certificates are verified against the system roots, and redirects are not followed, so a 3xx with its Location is the answer. `auth` defaults to a bearer token and can name any header instead. There is no approval step, no path allowlist and no content filtering, as nowhere else in agent-pwd: the lock is the boundary and what runs is audited.

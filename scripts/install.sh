@@ -2,10 +2,10 @@
 # agent-pwd installer for macOS and Linux.
 #
 #   curl -fsSL https://raw.githubusercontent.com/tyr-zhang/agent-password/main/scripts/install.sh | bash
-#   curl -fsSL https://raw.githubusercontent.com/tyr-zhang/agent-password/main/scripts/install.sh | bash -s -- --version v1.2.0
+#   curl -fsSL https://raw.githubusercontent.com/tyr-zhang/agent-password/main/scripts/install.sh | bash -s -- --version v1.3.0
 #
 # Environment overrides:
-#   AGENT_PWD_VERSION       pin a release tag (e.g. v1.2.0)
+#   AGENT_PWD_VERSION       pin a release tag (e.g. v1.3.0)
 #   AGENT_PWD_INSTALL_DIR   install directory (default ~/.local/bin)
 #   AGENT_PWD_DOWNLOAD_BASE release download base URL (for mirrors / air-gapped hosts)
 set -euo pipefail
