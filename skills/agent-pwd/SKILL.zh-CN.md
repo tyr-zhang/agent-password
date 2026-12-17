@@ -1,13 +1,13 @@
 ---
 name: agent-pwd
-description: 通过 agent-pwd CLI 使用已存储的凭据执行动作（SSH、SQL、Redis、环境变量注入、网页填写），而绝不读取明文密钥。当任务需要 agent-pwd 中的密码、API token、SSH 密钥或环境变量，或需要通过代理登录网站、查询数据库、执行需要密钥的命令时使用。
+description: 通过 agent-pwd CLI 使用已存储的凭据执行动作（SSH、SQL、Redis、HTTP API 调用、环境变量注入、网页填写），而绝不读取明文密钥。当任务需要 agent-pwd 中的密码、API token、SSH 密钥或环境变量，或需要通过代理登录网站、查询数据库、执行需要密钥的命令时使用。
 ---
 
 # agent-pwd 技能
 
 [English](SKILL.md)
 
-`agent-pwd` 是凭据代理：你通过执行**动作**来使用已存储的凭据，但永远看不到明文。唯一入口是 CLI，没有 HTTP API，也没有 MCP Server。CLI 自带文档——`agent-pwd help` 查看命令总览，`agent-pwd docs` 查看精确 flag 和语法（加 `--format json` 获取机器可读 schema）。
+`agent-pwd` 是凭据代理：你通过执行**动作**来使用已存储的凭据，但永远看不到明文。唯一入口是 CLI，agent-pwd 自身不暴露 HTTP API，也没有 MCP Server（`api call` 动作是对外发 HTTP 请求，由 daemon 自己发出）。CLI 自带文档——`agent-pwd help` 查看命令总览，`agent-pwd docs` 查看精确 flag 和语法（加 `--format json` 获取机器可读 schema）。
 
 ## 安装（CLI 缺失时）
 
@@ -21,7 +21,7 @@ curl -fsSL https://raw.githubusercontent.com/tyr-zhang/agent-password/main/scrip
 irm https://raw.githubusercontent.com/tyr-zhang/agent-password/main/scripts/install.ps1 | iex
 ```
 
-固定版本用 `--version v1.0.0`（PowerShell：`$env:AGENT_PWD_VERSION = 'v1.0.0'`）。装完后 vault 的初始化仍需人类完成：`init` 和 `unlock`（见规则 3）。
+固定版本用 `--version v1.3.0`（PowerShell：`$env:AGENT_PWD_VERSION = 'v1.3.0'`）。装完后 vault 的初始化仍需人类完成：`init` 和 `unlock`（见规则 3）。
 
 ## 硬性规则
 
@@ -57,7 +57,7 @@ agent-pwd api call --cred github -- 'POST /gists' --data '{"description":"hi"}' 
 agent-pwd env run --cred deploy-token -- ./deploy.sh   # 把凭据上的全部环境变量注入子进程
 ```
 
-没有 HTTP 动作：把 API token 存进 envvar 凭据，通过 `env run` 交给 curl（或任何客户端）。`--insecure-host-key` 会关闭 SSH 主机密钥校验，仅用于测试；使用时须告知用户。
+调用 HTTP API 请用 `api call` 动作配合锁定单一 https origin 的 `api` 凭据：HTTP 请求由 agent-pwd 自己发出，令牌只进入那一个请求，不进入子进程或输出。重定向不跟随：3xx 连同 Location 就是答案。`envvar` 加 curl 的路线（`env run`）仍适用于 agent-pwd 不直接支持的客户端，但那会把令牌留在子进程里。`--insecure-host-key` 会关闭 SSH 主机密钥校验，仅用于测试；使用时须告知用户。
 
 ## 填写用户名和密码（`fill`）
 

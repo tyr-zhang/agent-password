@@ -1,13 +1,13 @@
 ---
 name: agent-pwd
-description: Use the agent-pwd CLI to run actions with stored credentials (SSH, SQL, Redis, environment injection, web form filling) without ever reading plaintext secrets. Trigger when a task needs a password, API token, SSH key, or env secret that is stored in agent-pwd, or when the user asks to log in to a site, query a database, or run a command that needs a stored secret.
+description: Use the agent-pwd CLI to run actions with stored credentials (SSH, SQL, Redis, HTTP API calls, environment injection, web form filling) without ever reading plaintext secrets. Trigger when a task needs a password, API token, SSH key, or env secret that is stored in agent-pwd, or when the user asks to log in to a site, query a database, or run a command that needs a stored secret.
 ---
 
 # agent-pwd skill
 
 [简体中文](SKILL.zh-CN.md)
 
-`agent-pwd` is a credential proxy: you run **actions** with stored credentials and never see their plaintext. The only interface is the CLI; there is no HTTP API and no MCP server. The CLI documents itself — run `agent-pwd help` for the command overview, `agent-pwd docs` (add `--format json` for machine-readable schemas) for exact flags and syntax.
+`agent-pwd` is a credential proxy: you run **actions** with stored credentials and never see their plaintext. The only interface is the CLI; agent-pwd exposes no HTTP API and no MCP server of its own (the `api call` action speaks HTTP outward, with the daemon making the request). The CLI documents itself — run `agent-pwd help` for the command overview, `agent-pwd docs` (add `--format json` for machine-readable schemas) for exact flags and syntax.
 
 ## Install (when the CLI is missing)
 
@@ -21,7 +21,7 @@ curl -fsSL https://raw.githubusercontent.com/tyr-zhang/agent-password/main/scrip
 irm https://raw.githubusercontent.com/tyr-zhang/agent-password/main/scripts/install.ps1 | iex
 ```
 
-Pin a version with `--version v1.0.0` (PowerShell: `$env:AGENT_PWD_VERSION = 'v1.0.0'`). After installing, the vault setup still needs the human: `init` and `unlock` (rule 3).
+Pin a version with `--version v1.3.0` (PowerShell: `$env:AGENT_PWD_VERSION = 'v1.3.0'`). After installing, the vault setup still needs the human: `init` and `unlock` (rule 3).
 
 ## Hard rules
 
@@ -57,7 +57,7 @@ agent-pwd api call --cred github -- 'POST /gists' --data '{"description":"hi"}' 
 agent-pwd env run --cred deploy-token -- ./deploy.sh   # inject all of the credential's env vars into a child process
 ```
 
-There is no HTTP action: store an API token in an envvar credential and hand it to curl (or any client) through `env run`. `--insecure-host-key` disables SSH host-key verification; use it only for tests and tell the user when you do.
+For an HTTP API, use the `api call` action with an `api` credential pinned to one https origin: agent-pwd makes the request itself, so the token reaches only that one request, never a child process or the output. Redirects are not followed; a 3xx with its Location is the answer. The `envvar`-and-curl route (`env run`) still exists for clients agent-pwd does not speak, but it leaves the token in the child process. `--insecure-host-key` disables SSH host-key verification; use it only for tests and tell the user when you do.
 
 ## Fill a user name and password (`fill`)
 
