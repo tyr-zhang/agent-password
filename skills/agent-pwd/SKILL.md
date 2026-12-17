@@ -33,10 +33,12 @@ description: Use the agent-pwd CLI to run actions with stored credentials (SSH, 
 | Task | Reference |
 |---|---|
 | Install, pin, upgrade, source builds | [install.md](references/install.md) |
-| Which action fits which credential, all commands, `fill` | [actions.md](references/actions.md) |
-| HTTP APIs, token injection, origins, redirects | [api.md](references/api.md) |
+| SSH commands, host-key verification | [ssh.md](references/ssh.md) |
 | SQL binds, writes, MySQL/PostgreSQL transport risk | [sql.md](references/sql.md) |
 | Redis commands, writes, AUTH transport | [redis.md](references/redis.md) |
+| HTTP APIs, token injection, origins, redirects | [api.md](references/api.md) |
+| Environment variables into scripts | [env.md](references/env.md) |
+| One-shot fill handles for trusted scripts | [fill.md](references/fill.md) |
 
 ## Output conventions
 
