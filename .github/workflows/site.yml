@@ -30,7 +30,7 @@ jobs:
         with:
           path: site
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
 
       # What was published is what a browser gets: say so, or fail the run.
       - name: Smoke check the published pages
