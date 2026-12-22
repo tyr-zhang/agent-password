@@ -57,6 +57,8 @@ All action commands emit JSON by default. Secrets never appear in output.
   flags: --password --duration
 - `agent-pwd upgrade [--check] [--version <tag>]` — replace the installed binary with a newer release and restart the daemon
   flags: --check --version
+- `agent-pwd vault delete --vault <name> --yes [--hard]` — delete one named vault (quarantine by default)
+  flags: --yes --hard
 - `agent-pwd vault export --vault <name> --output <path> [--with-audit] [--with-known-hosts] [--force]` — export one named encrypted vault for migration to another machine
   flags: --output --with-audit --with-known-hosts --force
 - `agent-pwd vault import --from <archive> [--as <name>]` — import encrypted vault files from another machine
@@ -78,6 +80,7 @@ Never try to print, dump, guess or exfiltrate a plaintext secret. There is no `c
 - Probing daemon memory or the IPC socket for keys is outside the CLI contract and will not help.
 - `cred verify` is a human's way to check stored values: never run it, feed it values, or ask for any to compare.
 - `vault export` and `vault import` are human-only migration commands: never run them.
+- `vault delete` is a human-only destructive command: never run it; deleting a vault loses its credentials.
 - `upgrade` replaces the binary and restarts the daemon, which locks every vault: never run it yourself, ask the user to.
 - Nothing asks a human mid-action: an unlocked vault runs what you request, so request only what the
   user asked for. A locked vault (exit 20) means you must ask the user to unlock it; never try to work around it.

@@ -321,8 +321,9 @@ func (d *Daemon) dispatch(req protocol.Request) protocol.Response {
 	if req.Op == "vault.list" {
 		return d.listVaults()
 	}
-	// Migration spans vaults too, and must work while every vault is locked.
-	if req.Op == "vault.export" || req.Op == "vault.import" {
+	// Migration and deletion span vaults too, and must work while every
+	// vault is locked.
+	if req.Op == "vault.export" || req.Op == "vault.import" || req.Op == "vault.delete" {
 		return d.handleMigrate(req)
 	}
 	v, err := d.vault(req.Vault)

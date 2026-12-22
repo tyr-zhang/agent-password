@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-22
+
+### Added
+
+- `agent-pwd vault delete --vault <name> --yes [--hard]` deletes one named vault. It requires an explicit vault, `--yes`, and a locked vault. By default the directory is moved to `<data-dir>/.deleted/<name>-<timestamp>` so it can be restored; `--hard` deletes it permanently. This is a human-only command and is excluded from the AI contract.
+
 ## [1.4.1] - 2026-12-22
 
 ### Fixed

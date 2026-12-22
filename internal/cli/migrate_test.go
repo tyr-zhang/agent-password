@@ -49,6 +49,38 @@ func TestVaultExportNeedsExplicitVault(t *testing.T) {
 	}
 }
 
+func TestVaultDeleteNeedsVaultAndYes(t *testing.T) {
+	calls := stubDaemon(t, func(op string, args map[string]any) (map[string]any, *CallError) {
+		if op != "vault.delete" || args["yes"] != true {
+			t.Fatalf("unexpected request: %s %+v", op, args)
+		}
+		return map[string]any{"status": "deleted",
+			"note": "Vault moved to quarantine; move the directory back to restore it."}, nil
+	})
+	for _, args := range [][]string{
+		{"vault", "delete", "--yes"},
+		{"vault", "delete", "--vault", "work"},
+	} {
+		if code, out, _ := runCLI(args...); code == 0 {
+			t.Fatalf("%v must be refused: %s", args, out)
+		}
+	}
+	if *calls != 0 {
+		t.Fatalf("daemon called %d times without confirmation", *calls)
+	}
+	for _, args := range [][]string{
+		{"vault", "delete", "--vault", "work", "--yes"},
+		{"vault", "delete", "--vault", "work", "--yes", "--hard"},
+	} {
+		if code, out, _ := runCLI(args...); code != 0 {
+			t.Fatalf("%v failed: %d %s", args, code, out)
+		}
+	}
+	if *calls != 2 {
+		t.Fatalf("expected two daemon calls, got %d", *calls)
+	}
+}
+
 func TestVaultExportHasNoAllFlag(t *testing.T) {
 	stubDaemon(t, func(string, map[string]any) (map[string]any, *CallError) {
 		return nil, &CallError{Code: protocol.CodeBadArgs, Message: "unexpected call"}

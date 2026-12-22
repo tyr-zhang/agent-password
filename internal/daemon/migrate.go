@@ -22,6 +22,8 @@ func (d *Daemon) handleMigrate(req protocol.Request) protocol.Response {
 		return d.exportVaults(req)
 	case "vault.import":
 		return d.importVaults(req)
+	case "vault.delete":
+		return d.deleteVault(req)
 	default:
 		return protocol.Fail(protocol.CodeBadArgs, "unknown operation")
 	}

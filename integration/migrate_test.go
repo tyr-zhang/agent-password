@@ -36,6 +36,32 @@ func stopDaemon(t *testing.T, cancel context.CancelFunc, done <-chan error) {
 	}
 }
 
+func TestVaultDeleteThroughCLI(t *testing.T) {
+	home := t.TempDir()
+	if err := os.Chmod(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AGENT_PWD_HOME", home)
+	if code, out := run("init", "--password", master); code != 0 {
+		t.Fatalf("init: %d %s", code, out)
+	}
+	cancel, done := startDaemon(t)
+	defer stopDaemon(t, cancel, done)
+	mustRun(t, "lock")
+
+	deleted := mustRun(t, "vault", "delete", "--vault", "default", "--yes")
+	if deleted["status"] != "deleted" || deleted["hard"] != false {
+		t.Fatalf("delete: %+v", deleted)
+	}
+	quarantine, _ := deleted["quarantine_path"].(string)
+	if _, err := os.Stat(filepath.Join(quarantine, "vault.dat")); err != nil {
+		t.Fatalf("quarantined vault is missing: %v", err)
+	}
+	if code, out := run("vault", "delete", "--vault", "default", "--yes"); code == 0 {
+		t.Fatalf("deleting a missing vault should fail: %s", out)
+	}
+}
+
 func TestVaultMigrationThroughCLI(t *testing.T) {
 	sourceHome := t.TempDir()
 	if err := os.Chmod(sourceHome, 0o700); err != nil {

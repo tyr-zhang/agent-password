@@ -33,7 +33,7 @@ Windows (PowerShell):
 irm https://raw.githubusercontent.com/tyr-zhang/agent-password/main/scripts/install.ps1 | iex
 ```
 
-Both resolve the latest GitHub release, verify the download against the release's `checksums.txt`, and install per-user: `~/.local/bin` on macOS/Linux, `%LOCALAPPDATA%\Programs\agent-pwd` on Windows (user PATH is updated). Pin a version with `--version v1.4.1` (PowerShell: `$env:AGENT_PWD_VERSION = 'v1.4.1'`).
+Both resolve the latest GitHub release, verify the download against the release's `checksums.txt`, and install per-user: `~/.local/bin` on macOS/Linux, `%LOCALAPPDATA%\Programs\agent-pwd` on Windows (user PATH is updated). Pin a version with `--version v1.5.0` (PowerShell: `$env:AGENT_PWD_VERSION = 'v1.5.0'`).
 
 Build from source instead:
 
@@ -133,7 +133,7 @@ agent-pwd vault import --from ~/jarvis-vaults.tar.gz
 agent-pwd --vault <name> unlock   # use the source machine's master password
 ```
 
-There is no default vault and no bulk export: `vault export` always names exactly one vault. The target vault must be unlocked before export — the lock is the boundary. The archive contains only `vault.dat` by default; add `--with-audit` or `--with-known-hosts` to carry those optional files, and `--force` to replace an existing archive. Backups are never included, and neither is the master password or any plaintext credential. Import refuses vault names that already exist and targets that are unlocked; there is no merge. Use `--as <name>` to rename a single-vault archive. To use a different master password on the new machine, `unlock` with the original one and then `rotate-password`. These are human-only commands: agents must not run them.
+There is no default vault and no bulk export: `vault export` always names exactly one vault. The target vault must be unlocked before export — the lock is the boundary. The archive contains only `vault.dat` by default; add `--with-audit` or `--with-known-hosts` to carry those optional files, and `--force` to replace an existing archive. Backups are never included, and neither is the master password or any plaintext credential. Import refuses vault names that already exist and targets that are unlocked; there is no merge. Use `--as <name>` to rename a single-vault archive. To use a different master password on the new machine, `unlock` with the original one and then `rotate-password`. These are human-only commands: agents must not run them. To delete a vault, use `agent-pwd vault delete --vault <name> --yes`; by default its directory is moved to `<data-dir>/.deleted/<name>-<timestamp>` and can be restored by moving it back. Add `--hard` to delete it permanently. The vault must be locked first.
 
 Session defaults: 8 hours idle, one year (8760h) hard cap, 60-second fill handle. Override at daemon startup with `AGENT_PWD_IDLE_TIMEOUT`, `AGENT_PWD_HARD_TIMEOUT`, `AGENT_PWD_FILL_TTL` (Go durations such as `12h`). `agent-pwd status` shows the effective values.
 

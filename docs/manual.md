@@ -112,7 +112,7 @@ Upgrade procedure:
 ```bash
 agent-pwd upgrade --check            # name the newest release without installing it
 agent-pwd upgrade                    # install it and restart the daemon
-agent-pwd upgrade --version v1.4.1   # install a specific release
+agent-pwd upgrade --version v1.5.0   # install a specific release
 ```
 
 `upgrade` downloads from this project's GitHub releases and verifies the archive against the release's `checksums.txt` before anything on disk changes. The new binary is run once to confirm it reports the version it is about to be installed as. The previous binary is kept next to it as `agent-pwd.prev` for putting back by hand. A running daemon is asked to stop (which locks every vault) and brought back on the new binary; run `agent-pwd unlock` afterwards. A development build (version `dev`) is never replaced without `--version`, and an older release named explicitly is warned about: either may be unable to read the current vault. Run it as the user who installed `agent-pwd`, not as root. On a network GitHub rate-limits, name the release with `--version <tag>` and try again later.
@@ -342,6 +342,15 @@ agent-pwd vault import --from ~/one-vault.tar.gz --as work
 - If you carry over `audit.log`, the destination clock must not be earlier than its last record: `audit.Verify` requires monotonic timestamps. Omit `--with-audit` to start a fresh chain.
 - A partial import reports the vaults that were committed. Nothing is written when preflight fails.
 
+### Deleting a vault
+
+```bash
+agent-pwd vault delete --vault work --yes
+agent-pwd vault delete --vault work --yes --hard
+```
+
+`--vault` and `--yes` are both required; there is no default. The vault must be locked, and this is a human-only command. By default the whole directory is moved to `<data-dir>/.deleted/<name>-<timestamp>` with its permissions intact; move it back to restore it. `--hard` removes the directory permanently with no recovery. The daemon's cached state for a deleted vault is discarded.
+
 ## 5. Actions
 
 All action commands take `--cred <label/id>`, print JSON by default, and return redacted results. Use `--` to separate CLI options from the remote command or SQL text. Actions have a 30-second execution timeout; output is capped at 1 MiB (`truncated: true` when cut), and SQL results are capped at 1000 rows. Before running any example below, create the credential it references with `agent-pwd cred add <type> <label>` (secret fields are prompted; see section 4).
@@ -565,6 +574,7 @@ There is no approval step and no policy engine: an unlocked vault executes whate
 | Add credentials | `agent-pwd cred add <web|ssh|db|redis|envvar|api> <label> [--secret JSON] [--tags a,b] [--port N]` |
 | List / show / rename / remove / restore | `agent-pwd cred list` / `agent-pwd cred show <label/id>` / `agent-pwd cred rename <label/id> <new-label>` / `agent-pwd cred rm <label/id>` / `agent-pwd cred restore --from <backup>` |
 | Export / import vaults (human only) | `agent-pwd vault export --vault <name> --output <path>` / `agent-pwd vault import --from <archive> [--as <name>]` |
+| Delete a vault (human only) | `agent-pwd vault delete --vault <name> --yes [--hard]` |
 | Check a stored login | `agent-pwd cred verify <label/id> [--field <name>[,<name>]]` (type the values; terminal only) |
 | SSH | `agent-pwd ssh exec --cred <label/id> -- '<command>' [--insecure-host-key]` |
 | SQL | `agent-pwd sql query --cred <label/id> -- '<SQL>' [--arg v]...` |

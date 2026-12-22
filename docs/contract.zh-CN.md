@@ -57,6 +57,8 @@
   flags: --password --duration
 - `agent-pwd upgrade [--check] [--version <tag>]` — 把已安装的二进制替换为更新的发布版，并重启 daemon
   flags: --check --version
+- `agent-pwd vault delete --vault <name> --yes [--hard]` — 删除一个指定的 vault（默认移入隔离目录）
+  flags: --yes --hard
 - `agent-pwd vault export --vault <name> --output <path> [--with-audit] [--with-known-hosts] [--force]` — 导出一个指定的加密 vault，以便迁移到另一台机器
   flags: --output --with-audit --with-known-hosts --force
 - `agent-pwd vault import --from <archive> [--as <name>]` — 从另一台机器导入加密的 vault 文件
@@ -78,6 +80,7 @@ agent-pwd 是凭据代理：你可以使用（USE）凭据，但不能读取（R
 - 探测 daemon 内存或 IPC socket 以寻找密钥不属于 CLI 契约，也不会有帮助。
 - `cred verify` 是供人核对已存值的命令：绝不要运行它、向它传入值，或向用户索要比对值。
 - `vault export` 和 `vault import` 是仅供人工执行的迁移命令：绝不要运行它们。
+- `vault delete` 是仅供人工执行的破坏性命令：绝不要运行；删除 vault 会丢失其中的凭据。
 - `upgrade` 会替换二进制并重启 daemon，从而锁定所有 vault：绝不要自行运行，请让用户来运行。
 - 动作执行过程中不会再询问人类：vault 一旦解锁，你请求什么就执行什么，所以只请求用户真正要求的事。
   vault 处于锁定状态（退出码 20）时必须请用户解锁，绝不要绕开。

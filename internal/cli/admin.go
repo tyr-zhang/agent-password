@@ -92,6 +92,20 @@ func init() {
 		Run: cmdVaultImport,
 	})
 	register(&Command{
+		Name: "vault delete", Group: "Management (human)",
+		Syntax:  "agent-pwd vault delete --vault <name> --yes [--hard]",
+		Summary: "delete one named vault (quarantine by default)",
+		Flags: []Flag{
+			{Name: "yes", Bool: true, Summary: "confirm deletion (required)"},
+			{Name: "hard", Bool: true, Summary: "permanently delete instead of quarantining"},
+		},
+		Doc: []string{
+			"--vault is required; there is no default.",
+			"The vault must be locked; deletion refuses an unlocked vault.",
+		},
+		Run: cmdVaultDelete,
+	})
+	register(&Command{
 		Name: "status", Group: "Management (human)", Syntax: "agent-pwd status",
 		Summary: "show daemon, session and KDF status (no secrets)",
 		Run:     simpleCall("status"),

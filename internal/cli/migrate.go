@@ -25,6 +25,22 @@ func cmdVaultExport(c *Context) int {
 	return emit(c, translateNote(c, result), nil)
 }
 
+func cmdVaultDelete(c *Context) int {
+	if !c.ExplicitVault {
+		return c.Fail(1, c.T("vault delete requires --vault <name>"))
+	}
+	if !c.Bool("yes") {
+		return c.Fail(1, c.T("vault delete requires --yes"))
+	}
+	result, e := callDaemon("vault.delete", map[string]any{
+		"yes": true, "hard": c.Bool("hard"),
+	})
+	if e != nil {
+		return emit(c, result, e)
+	}
+	return emit(c, translateNote(c, result), nil)
+}
+
 func cmdVaultImport(c *Context) int {
 	from := c.String("from", "")
 	if from == "" {
