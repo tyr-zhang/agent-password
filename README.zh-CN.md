@@ -33,7 +33,7 @@ Windows（PowerShell）：
 irm https://raw.githubusercontent.com/tyr-zhang/agent-password/main/scripts/install.ps1 | iex
 ```
 
-两个脚本都会解析最新 GitHub release，用 release 自带的 `checksums.txt` 校验下载内容，并安装到用户目录：macOS/Linux 为 `~/.local/bin`，Windows 为 `%LOCALAPPDATA%\Programs\agent-pwd`（自动更新用户 PATH）。固定版本用 `--version v1.3.0`（PowerShell：`$env:AGENT_PWD_VERSION = 'v1.3.0'`）。
+两个脚本都会解析最新 GitHub release，用 release 自带的 `checksums.txt` 校验下载内容，并安装到用户目录：macOS/Linux 为 `~/.local/bin`，Windows 为 `%LOCALAPPDATA%\Programs\agent-pwd`（自动更新用户 PATH）。固定版本用 `--version v1.4.0`（PowerShell：`$env:AGENT_PWD_VERSION = 'v1.4.0'`）。
 
 也可以从源码构建：
 
@@ -121,6 +121,19 @@ AGENT_PWD_LANG=zh-CN agent-pwd help
 | Linux | `$XDG_DATA_HOME/agent-pwd/`（默认 `~/.local/share/agent-pwd/`） |
 
 `AGENT_PWD_HOME` 可覆盖目录。Vault、备份和审计日志都在此目录中；文件权限 0600、目录 0700（Windows 使用当前用户 ACL）。
+
+## 迁移
+
+可以把一个加密 vault 迁移到另一台机器，但必须显式指定 vault：
+
+```bash
+agent-pwd vault export --vault default --output ~/jarvis-vaults.tar.gz
+# 手动把归档拷贝到新机器
+agent-pwd vault import --from ~/jarvis-vaults.tar.gz
+agent-pwd --vault <name> unlock   # 使用源机器上的主密码
+```
+
+没有默认 vault，也不支持批量导出：`vault export` 一次只导出一个指定 vault。归档默认只包含 `vault.dat`；加 `--with-audit` / `--with-known-hosts` 才会带上审计日志和 `known_hosts`，`--force` 可替换已有归档。备份、主密码和明文凭据都不会进入归档。导入会拒绝已存在的 vault 名和已解锁的目标，不做合并；单个 vault 的归档可用 `--as <name>` 改名。若想在新机器上换主密码，请先用源密码 `unlock`，再执行 `rotate-password`。这些是仅供人工执行的命令，agent 不得运行。
 
 会话默认：空闲 8 小时、单次解锁硬上限一年（8760h）、fill 句柄 60 秒。daemon 启动时可用 `AGENT_PWD_IDLE_TIMEOUT`、`AGENT_PWD_HARD_TIMEOUT`、`AGENT_PWD_FILL_TTL` 覆盖（Go duration 格式，如 `12h`）。`agent-pwd status` 显示实际生效值。
 

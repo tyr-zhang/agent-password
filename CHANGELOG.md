@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-22
+
+### Added
+
+- `agent-pwd vault export --vault <name> --output <path> [--with-audit] [--with-known-hosts] [--force]` and `agent-pwd vault import --from <archive> [--as <name>]` for one-shot migration of encrypted vaults between machines. Export names exactly one vault — there is no default and no bulk export. The archive contains only `vault.dat` by default; audit logs and `known_hosts` are opt-in, backups are never included, and no master password or plaintext credential is stored in it. Import refuses existing vault names and unlocked targets, validates every entry with its SHA-256 and the vault header before committing, and leaves the destination to be unlocked with the source master password. Both commands are human-only and are excluded from the AI contract.
+
 ## [1.3.0] - 2026-12-17
 
 ### Added

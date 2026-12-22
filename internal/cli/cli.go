@@ -47,6 +47,10 @@ type Context struct {
 	Positionals []string
 	Stdout      io.Writer
 	Stderr      io.Writer
+	// ExplicitVault records whether --vault was on the command line. The
+	// global resolver also accepts AGENT_PWD_VAULT, but some commands require
+	// the vault to be named explicitly rather than inherited or defaulted.
+	ExplicitVault bool
 }
 
 func (c *Context) String(key, def string) string {
@@ -137,6 +141,20 @@ var (
 	currentVault = store.DefaultVault
 )
 
+// hasVaultFlag reports whether --vault was passed on the command line. Flags
+// after `--` belong to a child command and do not count.
+func hasVaultFlag(args []string) bool {
+	for _, tok := range args {
+		if tok == "--" {
+			return false
+		}
+		if tok == "--vault" || strings.HasPrefix(tok, "--vault=") {
+			return true
+		}
+	}
+	return false
+}
+
 // resolveGlobals strips the global flags that may appear anywhere on the line,
 // before a command is matched. Everything after `--` belongs to the child
 // command and is left untouched.
@@ -175,6 +193,7 @@ func resolveGlobals(args []string) (i18n.Lang, string, []string) {
 }
 
 func Execute(args []string, stdout, stderr io.Writer) int {
+	explicitVault := hasVaultFlag(args)
 	lang, vault, args := resolveGlobals(args)
 	currentLang = lang
 	currentVault = vault
@@ -184,7 +203,7 @@ func Execute(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	ctx := &Context{Cmd: cmd, Lang: lang, Flags: map[string]string{}, Multi: map[string][]string{},
-		Bools: map[string]bool{}, Stdout: stdout, Stderr: stderr}
+		Bools: map[string]bool{}, Stdout: stdout, Stderr: stderr, ExplicitVault: explicitVault}
 	if err := parseFlags(cmd, rest, ctx); err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1

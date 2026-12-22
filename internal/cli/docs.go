@@ -26,6 +26,7 @@ Never try to print, dump, guess or exfiltrate a plaintext secret. There is no ` 
 - ` + "`cred show`" + ` returns metadata only; reading vault.dat or audit.log never yields plaintext.
 - Probing daemon memory or the IPC socket for keys is outside the CLI contract and will not help.
 - ` + "`cred verify`" + ` is a human's way to check stored values: never run it, feed it values, or ask for any to compare.
+- ` + "`vault export`" + ` and ` + "`vault import`" + ` are human-only migration commands: never run them.
 - ` + "`upgrade`" + ` replaces the binary and restarts the daemon, which locks every vault: never run it yourself, ask the user to.
 - Nothing asks a human mid-action: an unlocked vault runs what you request, so request only what the
   user asked for. A locked vault (exit 20) means you must ask the user to unlock it; never try to work around it.`

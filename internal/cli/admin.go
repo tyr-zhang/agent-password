@@ -60,6 +60,37 @@ func init() {
 		Run:     simpleCall("vault.list"),
 	})
 	register(&Command{
+		Name: "vault export", Group: "Management (human)",
+		Syntax:  "agent-pwd vault export --vault <name> --output <path> [--with-audit] [--with-known-hosts] [--force]",
+		Summary: "export one named encrypted vault for migration to another machine",
+		Flags: []Flag{
+			{Name: "output", Summary: "destination archive path (required)"},
+			{Name: "with-audit", Bool: true, Summary: "include audit.log (not included by default)"},
+			{Name: "with-known-hosts", Bool: true, Summary: "include known_hosts (not included by default)"},
+			{Name: "force", Bool: true, Summary: "replace an existing archive"},
+		},
+		Doc: []string{
+			"--vault is required; there is no default and no bulk export.",
+			"The archive contains ciphertext only: no master password, no plaintext credential and no backups.",
+			"Unlock the imported vault on the new machine with the source master password.",
+		},
+		Run: cmdVaultExport,
+	})
+	register(&Command{
+		Name: "vault import", Group: "Management (human)",
+		Syntax:  "agent-pwd vault import --from <archive> [--as <name>]",
+		Summary: "import encrypted vault files from another machine",
+		Flags: []Flag{
+			{Name: "from", Summary: "archive path (required)"},
+			{Name: "as", Summary: "import a single-vault archive under a different vault name"},
+		},
+		Doc: []string{
+			"Existing vault names are refused; there is no merge. Lock the target vault first.",
+			"Use the source master password to unlock; rotate-password can change it afterwards.",
+		},
+		Run: cmdVaultImport,
+	})
+	register(&Command{
 		Name: "status", Group: "Management (human)", Syntax: "agent-pwd status",
 		Summary: "show daemon, session and KDF status (no secrets)",
 		Run:     simpleCall("status"),

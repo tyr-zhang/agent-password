@@ -101,6 +101,7 @@ type Daemon struct {
 	dataDir string
 
 	mu        sync.RWMutex
+	migrateMu sync.RWMutex
 	vaults    map[string]*vaultState
 	migrated  bool
 	layoutErr error
@@ -319,6 +320,10 @@ func (d *Daemon) dispatch(req protocol.Request) protocol.Response {
 	// vault.list spans every vault, so it is answered before one is resolved.
 	if req.Op == "vault.list" {
 		return d.listVaults()
+	}
+	// Migration spans vaults too, and must work while every vault is locked.
+	if req.Op == "vault.export" || req.Op == "vault.import" {
+		return d.handleMigrate(req)
 	}
 	v, err := d.vault(req.Vault)
 	if err != nil {

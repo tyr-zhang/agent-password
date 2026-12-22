@@ -46,6 +46,15 @@ func New(path string) *Store {
 
 func (s *Store) Path() string { return s.path }
 
+// Snapshot returns the vault image as it exists on disk. Export uses it to
+// package ciphertext without needing the master password or an unlocked
+// session; it never returns decrypted material.
+func (s *Store) Snapshot() ([]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return os.ReadFile(s.path)
+}
+
 func Exists(path string) bool {
 	st, err := os.Stat(path)
 	return err == nil && !st.IsDir()

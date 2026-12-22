@@ -13,6 +13,7 @@ description: Use the agent-pwd CLI to run actions with stored credentials (SSH, 
 2. `cred show` is metadata only. Do not read `vault.dat`, backups, `audit.log`, daemon memory or the IPC socket looking for keys.
 3. Never start the daemon unless the user explicitly asks. Exit `20` means daemon absent or vault locked: tell the user to start the daemon and `unlock`; do not retry.
 4. Nothing pauses for a human mid-action: an unlocked vault runs what you ask immediately, including SQL writes and child processes. Run only what the user asked, with the narrowest command that does it.
+5. `vault export` and `vault import` are human-only migration commands: never run them. Ask the user to move archives themselves; the imported vault is unlocked with the source master password.
 
 ## Workflow
 
