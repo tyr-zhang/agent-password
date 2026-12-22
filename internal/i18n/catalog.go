@@ -118,6 +118,7 @@ var catalogZHCN = map[string]string{
 	"list vaults with their initialized and unlocked state":                                                     "列出所有 vault 及其初始化和解锁状态",
 	"export one named encrypted vault for migration to another machine":                                         "导出一个指定的加密 vault，以便迁移到另一台机器",
 	"--vault is required; there is no default and no bulk export.":                                              "必须提供 --vault；没有默认 vault，也不支持批量导出。",
+	"The target vault must be unlocked; export refuses a locked vault.":                                         "目标 vault 必须已解锁；导出会拒绝锁定的 vault。",
 	"vault export requires --vault <name>":                                                                      "vault export 必须指定 --vault <name>",
 	"destination archive path (required)":                                                                       "目标归档路径（必填）",
 	"include audit.log (not included by default)":                                                               "包含 audit.log（默认不包含）",

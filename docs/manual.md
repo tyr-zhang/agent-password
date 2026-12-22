@@ -112,7 +112,7 @@ Upgrade procedure:
 ```bash
 agent-pwd upgrade --check            # name the newest release without installing it
 agent-pwd upgrade                    # install it and restart the daemon
-agent-pwd upgrade --version v1.4.0   # install a specific release
+agent-pwd upgrade --version v1.4.1   # install a specific release
 ```
 
 `upgrade` downloads from this project's GitHub releases and verifies the archive against the release's `checksums.txt` before anything on disk changes. The new binary is run once to confirm it reports the version it is about to be installed as. The previous binary is kept next to it as `agent-pwd.prev` for putting back by hand. A running daemon is asked to stop (which locks every vault) and brought back on the new binary; run `agent-pwd unlock` afterwards. A development build (version `dev`) is never replaced without `--version`, and an older release named explicitly is warned about: either may be unable to read the current vault. Run it as the user who installed `agent-pwd`, not as root. On a network GitHub rate-limits, name the release with `--version <tag>` and try again later.
@@ -333,6 +333,7 @@ agent-pwd vault import --from ~/one-vault.tar.gz --as work
 ```
 
 - The vault must be named with `--vault`; there is no default and no bulk export. `AGENT_PWD_VAULT` does not satisfy this requirement.
+- The target vault must be unlocked. Export reads only ciphertext, but a locked vault is refused so the lock remains the boundary.
 - The archive contains only `vault.dat` unless `--with-audit` / `--with-known-hosts` are given. `.bak.N` backups, the master password and plaintext credentials are never included.
 - `--output` is required; an existing file is refused unless `--force`. `--force` still refuses directories and symlinks.
 - Import validates schema, entry names, sizes, SHA-256 checksums and vault headers, then commits one vault directory at a time. An already existing vault name is refused, as is an unlocked target; there is no merge. Lock the target first if it is open.

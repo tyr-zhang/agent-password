@@ -112,7 +112,7 @@ agent-pwd service uninstall          # 删除当前用户的自启动项
 ```bash
 agent-pwd upgrade --check            # 只报告最新发布版，不安装
 agent-pwd upgrade                    # 安装并重启 daemon
-agent-pwd upgrade --version v1.4.0   # 安装指定的发布版
+agent-pwd upgrade --version v1.4.1   # 安装指定的发布版
 ```
 
 `upgrade` 从本项目的 GitHub releases 下载，并在改动磁盘上任何东西之前用发布版的 `checksums.txt` 校验压缩包。新二进制会先试运行一次，确认它报告的版本就是要安装的版本。上一版二进制保留在同目录的 `agent-pwd.prev`，可手工放回。正在运行的 daemon 会被请求停止（这会锁定所有 vault），然后在新二进制上重启；之后请执行 `agent-pwd unlock`。开发构建（version 为 `dev`）不用 `--version` 指定时不会被替换；显式指定更旧的发布版时会给出警告：两者都可能读不了当前的 vault。请以安装 `agent-pwd` 的那个用户运行，不要用 root。在 GitHub 限流的网络上，用 `--version <tag>` 指定发布版，稍后再试。
@@ -493,7 +493,7 @@ AGENT_PWD_LANG=zh-CN agent-pwd docs
 agent-pwd docs --format json
 ```
 
-迁移命令仅供人工执行，agent 不得运行。导出必须用 `--vault` 显式指定一个 vault，没有默认 vault，也不支持批量导出；`AGENT_PWD_VAULT` 不算显式指定。归档只是加密 vault 的另一份副本，请妥善保管，用完销毁。归档默认只带 `vault.dat`；只有指定 `--with-audit` / `--with-known-hosts` 才会带上审计日志和 `known_hosts`。`.bak.N` 备份、主密码和明文凭据永远不会进入归档。`--output` 必填，目标已存在时拒绝，除非加 `--force`（目录和符号链接仍然拒绝）。导入会校验 schema、条目名、大小、SHA-256 和 vault header，然后逐个 vault 提交；同名 vault 和已解锁的目标都会被拒绝，不做合并，目标已打开时请先 `lock`。`--as` 只能给单 vault 归档改名。目标机用**源主密码**解锁，解锁后可用 `rotate-password` 改密码；这不会让已经导出的归档失效。若带上了 `audit.log`，目标机时钟不能早于最后一条记录的时间，否则 `audit.Verify` 会因时间戳非单调而失败；不带 `--with-audit` 则从新的审计链开始。导入前的预检失败时零写入；部分提交会列出已提交的 vault。
+迁移命令仅供人工执行，agent 不得运行。导出必须用 `--vault` 显式指定一个 vault，没有默认 vault，也不支持批量导出；`AGENT_PWD_VAULT` 不算显式指定。目标 vault 必须先解锁：导出虽然只读密文，但锁定的 vault 会被拒绝，锁就是边界。归档只是加密 vault 的另一份副本，请妥善保管，用完销毁。归档默认只带 `vault.dat`；只有指定 `--with-audit` / `--with-known-hosts` 才会带上审计日志和 `known_hosts`。`.bak.N` 备份、主密码和明文凭据永远不会进入归档。`--output` 必填，目标已存在时拒绝，除非加 `--force`（目录和符号链接仍然拒绝）。导入会校验 schema、条目名、大小、SHA-256 和 vault header，然后逐个 vault 提交；同名 vault 和已解锁的目标都会被拒绝，不做合并，目标已打开时请先 `lock`。`--as` 只能给单 vault 归档改名。目标机用**源主密码**解锁，解锁后可用 `rotate-password` 改密码；这不会让已经导出的归档失效。若带上了 `audit.log`，目标机时钟不能早于最后一条记录的时间，否则 `audit.Verify` 会因时间戳非单调而失败；不带 `--with-audit` 则从新的审计链开始。导入前的预检失败时零写入；部分提交会列出已提交的 vault。
 
 语言优先级：`--lang` > `AGENT_PWD_LANG` > `en`。`--lang zh-CN` 与 `--lang=zh-CN` 等价；别名 `zh`、`zh-cn`、`zh_cn`、`zh-hans`、`zh_hans` 映射到 `zh-CN`，不支持的值回退到 `en`。系统区域设置永远不会被读取。只翻译面向人的文字：命令、标志、JSON key、枚举、决策值、退出码/错误码、ID、token 和文件路径都保持原样。`make docs` 重新生成两份契约文件；`make docs-check` 校验它们是否同步。`--json` 是默认输出模式，`--human` 切换为紧凑文本。
 

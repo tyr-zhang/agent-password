@@ -32,8 +32,26 @@ func (d *Daemon) exportVaults(req protocol.Request) protocol.Response {
 	if output == "" || !filepath.IsAbs(output) {
 		return protocol.Fail(protocol.CodeBadArgs, "output must be an absolute path")
 	}
+	name := req.Vault
+	if name == "" {
+		return protocol.Fail(protocol.CodeBadArgs, "vault name is required")
+	}
+	if _, err := store.VaultDir(d.dataDir, name); err != nil {
+		return protocol.Fail(protocol.CodeBadArgs, err.Error())
+	}
+	// Export reads only ciphertext, but the lock is still the boundary: a
+	// locked vault must be unlocked by a human before it can be packaged.
+	d.mu.RLock()
+	v := d.vaults[name]
+	unlocked := v != nil && v.sess.IsUnlocked()
+	d.mu.RUnlock()
+	if !unlocked {
+		return protocol.Fail(protocol.CodeLocked,
+			fmt.Sprintf("vault %q is locked; unlock it before exporting", name))
+	}
+
 	opts := migrate.ExportOptions{
-		Output: output, Vault: req.Vault,
+		Output: output, Vault: name,
 		WithAudit:      argBool(req.Args, "with_audit"),
 		WithKnownHosts: argBool(req.Args, "with_known_hosts"),
 		Force:          argBool(req.Args, "force"),

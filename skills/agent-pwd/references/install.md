@@ -25,8 +25,8 @@ irm https://raw.githubusercontent.com/tyr-zhang/agent-password/main/scripts/inst
 Pin a version when reproducibility matters:
 
 ```bash
-bash -s -- --version v1.4.0                # append to the curl pipeline above
-$env:AGENT_PWD_VERSION = 'v1.4.0'          # PowerShell, before the irm pipeline
+bash -s -- --version v1.4.1                # append to the curl pipeline above
+$env:AGENT_PWD_VERSION = 'v1.4.1'          # PowerShell, before the irm pipeline
 ```
 
 If `~/.local/bin` is not on PATH, the installer says so; add it with `export PATH="$HOME/.local/bin:$PATH"`. A fresh shell is needed on Windows after the installer updates the user PATH.
@@ -40,7 +40,7 @@ If `~/.local/bin` is not on PATH, the installer says so; add it with `export PAT
 ```bash
 agent-pwd upgrade --check           # name the newest release; changes nothing
 agent-pwd upgrade                   # install + restart the daemon
-agent-pwd upgrade --version v1.4.0  # pin a release
+agent-pwd upgrade --version v1.4.1  # pin a release
 ```
 
 - The download must match the release's checksum before anything on disk changes, and the new binary must run and report its version before it replaces the old one. The previous binary is kept as `agent-pwd.prev`.

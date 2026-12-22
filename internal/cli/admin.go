@@ -71,6 +71,7 @@ func init() {
 		},
 		Doc: []string{
 			"--vault is required; there is no default and no bulk export.",
+			"The target vault must be unlocked; export refuses a locked vault.",
 			"The archive contains ciphertext only: no master password, no plaintext credential and no backups.",
 			"Unlock the imported vault on the new machine with the source master password.",
 		},

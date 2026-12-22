@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-22
+
+### Fixed
+
+- `vault export` now refuses a locked vault. Export only reads ciphertext, but requiring an unlocked session keeps the lock as the boundary.
+
 ## [1.4.0] - 2026-12-22
 
 ### Added

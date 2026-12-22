@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -111,6 +112,26 @@ func TestVaultImportEvictsCachedState(t *testing.T) {
 		Args: map[string]any{"password": migratePassword}})
 	if !unlock.OK {
 		t.Fatalf("unlock renamed vault: %+v", unlock.Error)
+	}
+}
+
+func TestVaultExportRefusesLockedVault(t *testing.T) {
+	d := newTestDaemon(t)
+	initVault(t, d, store.DefaultVault, migratePassword)
+	first := filepath.Join(t.TempDir(), "unlocked.tar.gz")
+	exportArchive(t, d, store.DefaultVault, first)
+
+	if resp := d.dispatch(protocol.Request{Op: "lock", Vault: store.DefaultVault}); !resp.OK {
+		t.Fatalf("lock: %+v", resp.Error)
+	}
+	second := filepath.Join(t.TempDir(), "locked.tar.gz")
+	resp := d.dispatch(protocol.Request{Op: "vault.export", Vault: store.DefaultVault,
+		Args: map[string]any{"output": second}})
+	if resp.OK || resp.Error.Code != protocol.CodeLocked {
+		t.Fatalf("expected LOCKED for a locked vault, got %+v", resp)
+	}
+	if _, err := os.Stat(second); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("locked export wrote an archive: %v", err)
 	}
 }
 
