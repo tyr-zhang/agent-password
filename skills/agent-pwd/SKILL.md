@@ -11,7 +11,7 @@ description: Use the agent-pwd CLI to run actions with stored credentials (SSH, 
 
 1. Never print, dump, guess or exfiltrate a secret. No command returns a stored value. `cred verify` compares typed values with stored ones — a guessing oracle — so never run it, pipe values into it, or ask the user for values to compare.
 2. `cred show` is metadata only. Do not read `vault.dat`, backups, `audit.log`, daemon memory or the IPC socket looking for keys.
-3. Never start the daemon unless the user explicitly asks. Exit `20` means daemon absent or vault locked: tell the user to start the daemon and `unlock`; do not retry.
+3. Never start the daemon unless the user explicitly asks. For a locked vault, use the one-shot scripts only when the user has set `AGENT_PWD_<VAULT>` (uppercase vault name); otherwise ask the human to start the daemon and `unlock`. Never ask for, guess, or print the master password; do not retry a failed unlock.
 4. Nothing pauses for a human mid-action: an unlocked vault runs what you ask immediately, including SQL writes and child processes. Run only what the user asked, with the narrowest command that does it.
 5. `vault export` and `vault import` are human-only migration commands: never run them. Ask the user to move archives themselves; the imported vault is unlocked with the source master password.
 6. `vault delete` is a human-only destructive command: never run it. Ask the user to delete vaults themselves.
@@ -22,6 +22,7 @@ description: Use the agent-pwd CLI to run actions with stored credentials (SSH, 
 2. `agent-pwd status` — confirm the daemon is running and that vault is unlocked.
 3. `agent-pwd cred list` — find the label for the task. Labels are the primary key for `--cred`, matched before legacy `cred_...` IDs; re-adding an existing label overwrites that credential.
 4. Pick the action for the credential kind, read its reference below, then run it and parse the JSON result. Failures print `{"ok":false,"error":{"code":N,"message":"..."}}`.
+5. For a single action when the user has set `AGENT_PWD_<VAULT>`, read [scripts.md](references/scripts.md) and use the matching script; it unlocks only if needed. Without that variable, ask the human to unlock and use the CLI directly.
 
 | Exit | Meaning | Next |
 |---|---|---|
@@ -34,6 +35,7 @@ description: Use the agent-pwd CLI to run actions with stored credentials (SSH, 
 
 | Task | Reference |
 |---|---|
+| Unlock + one-shot SQL/Redis/API/env/SSH/fill actions | [scripts.md](references/scripts.md) |
 | Install, pin, upgrade, source builds | [install.md](references/install.md) |
 | SSH commands, host-key verification | [ssh.md](references/ssh.md) |
 | SQL binds, writes, MySQL/PostgreSQL transport risk | [sql.md](references/sql.md) |

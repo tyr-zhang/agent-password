@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- The `agent-pwd` skill now ships macOS/Linux shell scripts for one-shot `sql`, `redis`, `api`, `env`, `ssh` and `fill` actions. When the user supplies `AGENT_PWD_<VAULT>` (the uppercase vault name), a script unlocks that vault only if needed and then runs the action; the password is never printed, logged or stored by the scripts. Without that variable the scripts exit 20 and the agent must ask the human to unlock. `ssh.sh` keeps strict `known_hosts` verification.
+
 ## [1.5.0] - 2026-12-22
 
 ### Added
