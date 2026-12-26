@@ -391,7 +391,7 @@ func cmdCredAdd(c *Context) int {
 
 func promptSecret(c *Context, kind store.Kind) (store.Secret, error) {
 	var s store.Secret
-	var portText string
+	var portText, tlsText string
 	fields := []struct {
 		name   string
 		target *string
@@ -433,7 +433,8 @@ func promptSecret(c *Context, kind store.Kind) (store.Secret, error) {
 			hidden bool
 		}{{"host", &s.Host, false},
 			{"port (optional)", &portText, false},
-			{"password (optional)", &s.Password, true}}
+			{"password (optional)", &s.Password, true},
+			{"tls (y/N, optional)", &tlsText, false}}
 	case store.KindAPI:
 		fields = []struct {
 			name   string
@@ -459,6 +460,10 @@ func promptSecret(c *Context, kind store.Kind) (store.Secret, error) {
 	}
 	if n := parsePort(portText); n > 0 {
 		s.Port = n
+	}
+	switch strings.ToLower(strings.TrimSpace(tlsText)) {
+	case "y", "yes", "true", "1":
+		s.TLS = true
 	}
 	// Backward-compatible alias: --port overrides secret.port.
 	if v := c.Int("port", 0); v > 0 {

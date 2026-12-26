@@ -64,6 +64,7 @@ type Secret struct {
 	PrivateKey string `json:"private_key,omitempty"`
 	Passphrase string `json:"passphrase,omitempty"`
 	Database   string `json:"database,omitempty"`
+	TLS        bool   `json:"tls,omitempty"` // redis only: dial TLS with system root verification
 
 	// environment variable
 	Key   string `json:"key,omitempty"`

@@ -404,6 +404,7 @@ agent-pwd redis cmd --cred cache -- 'LRANGE queue:jobs' --arg 0 --arg 9
 
 - The command runs as typed, writes included, like the SQL and SSH actions: an unlocked `redis` credential carries the full authority of the account it authenticates as, so treat it accordingly. What runs lands on the audit trail before and after it runs.
 - A stored password is sent as `AUTH` automatically; it is optional, because an unauthenticated Redis is common. The default port is 6379.
+- Set `"tls":true` in the credential's `--secret` JSON (or answer `y` to the `tls` prompt) for TLS Redis endpoints. TLS 1.2+ is used with certificate verification against the system roots; plain TCP is the default. Both RESP2 and RESP3 replies are supported.
 - The result contains `output` and `truncated`; values are redacted before output.
 - A `db` credential is refused by this action, and a `redis` credential is refused by `sql query`: the kinds no longer overlap.
 

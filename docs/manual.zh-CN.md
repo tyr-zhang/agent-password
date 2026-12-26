@@ -374,6 +374,7 @@ agent-pwd redis cmd --cred cache -- 'LRANGE queue:jobs' --arg 0 --arg 9
 
 - 命令按原样执行，包括写命令，与 SQL 和 SSH 动作一致：已解锁的 `redis` 凭据就是它所认证账号的完整权限，请据此对待。执行前后都会写入审计日志。
 - 若凭据中有密码，会自动发送 `AUTH`；密码可选，因为无认证的 Redis 很常见。默认端口 6379。
+- TLS Redis 请在凭据的 `--secret` JSON 中设置 `"tls":true`（或交互提示 `tls` 时输入 `y`）。使用 TLS 1.2+，按系统根证书严格校验；默认仍是明文 TCP。RESP2 和 RESP3 回复都支持。
 - 结果包含 `output` 与 `truncated`；值在输出前会脱敏。
 - 这个动作拒绝 `db` 凭据，`sql query` 也拒绝 `redis` 凭据：两种 kind 不再重叠。
 
