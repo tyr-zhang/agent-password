@@ -105,6 +105,8 @@ func TestRedisRESP3Replies(t *testing.T) {
 		wantErr string
 	}{
 		{"map", "%1\r\n$3\r\nfoo\r\n:42\r\n", "foo: 42", ""},
+		{"map with array key", "%1\r\n*1\r\n$1\r\na\r\n:7\r\n", "a: 7", ""},
+		{"map with map key", "%1\r\n%1\r\n$1\r\nk\r\n$1\r\nv\r\n:9\r\n", "k: v: 9", ""},
 		{"attribute", "|1\r\n+k\r\n+v\r\n+OK\r\n", "OK", ""},
 		{"double", ",3.14\r\n", "3.14", ""},
 		{"boolean", "#t\r\n", "true", ""},
@@ -147,6 +149,24 @@ func TestRedisRESP3Replies(t *testing.T) {
 				t.Fatalf("%s: got %q, want %q", tc.name, out, tc.want)
 			}
 		})
+	}
+}
+
+func TestExecutorRunRecoversPanic(t *testing.T) {
+	old := redisTLSConfig
+	redisTLSConfig = func(string) *tls.Config { panic("synthetic parser panic") }
+	t.Cleanup(func() { redisTLSConfig = old })
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	host, portText, _ := net.SplitHostPort(ln.Addr().String())
+	port, _ := strconv.Atoi(portText)
+	cred := &store.Credential{Kind: store.KindRedis, Secret: store.Secret{Host: host, Port: port, TLS: true}}
+	_, err = testExec().Run(context.Background(), cred, "redis", map[string]any{"query": "PING"}, "", "")
+	if err == nil || !strings.Contains(err.Error(), "action panicked") {
+		t.Fatalf("expected recovered panic as error, got %v", err)
 	}
 }
 

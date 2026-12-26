@@ -189,7 +189,7 @@ func readRESP(r *bufio.Reader, depth int) (any, error) {
 		if err != nil || n < 0 || n > maxRESPElems {
 			return nil, errors.New("executor: bad RESP map length")
 		}
-		m := make(map[any]any, min(n, 10000))
+		m := make(map[string]any, min(n, 10000))
 		for i := 0; i < n; i++ {
 			k, err := readRESP(r, depth+1)
 			if err != nil {
@@ -199,7 +199,9 @@ func readRESP(r *bufio.Reader, depth int) (any, error) {
 			if err != nil {
 				return nil, err
 			}
-			m[k] = v
+			// RESP3 map keys may be arrays or maps. Formatting them into a
+			// string keeps every key hashable and prevents a panic on m[k].
+			m[formatRESP(k)] = v
 		}
 		if line[0] == '|' {
 			return readRESP(r, depth+1)
@@ -242,13 +244,10 @@ func formatRESP(v any) string {
 			b.WriteString(formatRESP(e))
 		}
 		return b.String()
-	case map[any]any:
+	case map[string]any:
 		keys := make([]string, 0, len(x))
-		byText := make(map[string]any, len(x))
-		for k, val := range x {
-			ks := formatRESP(k)
-			keys = append(keys, ks)
-			byText[ks] = val
+		for k := range x {
+			keys = append(keys, k)
 		}
 		sort.Strings(keys)
 		var b strings.Builder
@@ -258,7 +257,7 @@ func formatRESP(v any) string {
 			}
 			b.WriteString(k)
 			b.WriteString(": ")
-			b.WriteString(formatRESP(byText[k]))
+			b.WriteString(formatRESP(x[k]))
 		}
 		return b.String()
 	case respError:

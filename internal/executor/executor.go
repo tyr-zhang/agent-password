@@ -94,7 +94,15 @@ func capString(s string) (string, bool) {
 }
 
 // Run dispatches an action to the matching credential kind.
-func (e *Executor) Run(ctx context.Context, cred *store.Credential, action string, args map[string]any, sessionID, peer string) (map[string]any, error) {
+func (e *Executor) Run(ctx context.Context, cred *store.Credential, action string, args map[string]any, sessionID, peer string) (result map[string]any, err error) {
+	// A parsing bug in an untrusted protocol reply must not take down the
+	// resident daemon; turn it into an action error instead.
+	defer func() {
+		if r := recover(); r != nil {
+			result = nil
+			err = fmt.Errorf("executor: action panicked: %v", r)
+		}
+	}()
 	if ctx == nil {
 		ctx = context.Background()
 	}
