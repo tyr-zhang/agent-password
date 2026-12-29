@@ -6,10 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-29
+
 ### Added
 
 - Redis credentials now support TLS (`"tls":true` in `--secret`, or `y` at the `tls` prompt) using TLS 1.2+ with system-root certificate verification. The RESP client also parses RESP3 reply types (maps, sets, attributes, doubles, booleans, blob errors and more) in addition to RESP2.
 - The `agent-pwd` skill now ships macOS/Linux shell scripts for one-shot `sql`, `redis`, `api`, `env`, `ssh` and `fill` actions. When the user supplies `AGENT_PWD_<VAULT>` (the uppercase vault name), a script unlocks that vault only if needed and then runs the action; the password is never printed, logged or stored by the scripts. Without that variable the scripts exit 20 and the agent must ask the human to unlock. `ssh.sh` keeps strict `known_hosts` verification.
+
+### Fixed
+
+- RESP3 map keys are formatted to strings before being used as map keys, preventing a daemon panic when a Redis reply contains an array or map key. `Executor.Run` also recovers panics as action errors so a parser bug cannot take down the daemon.
 
 ## [1.5.0] - 2026-12-22
 
